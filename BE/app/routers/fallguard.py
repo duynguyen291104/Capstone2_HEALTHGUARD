@@ -35,8 +35,10 @@ def check_active(access: ElderAccessDep) -> None:
 
 
 def client(timeout: float = 5) -> httpx.AsyncClient:
+    settings = get_settings()
     return httpx.AsyncClient(
-        base_url=f"http://127.0.0.1:{get_settings().fallguard_service_port}", timeout=httpx.Timeout(timeout, connect=3),
+        base_url=f"http://{settings.fallguard_service_host}:{settings.fallguard_service_port}",
+        timeout=httpx.Timeout(timeout, connect=3),
         headers={"X-FallGuard-Key": service_key()}, trust_env=False,
     )
 

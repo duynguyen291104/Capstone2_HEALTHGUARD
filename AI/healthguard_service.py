@@ -85,7 +85,7 @@ def browser_preview(source: Path, destination: Path) -> None:
         capture.release()
 
 
-def create_app(key: str, backend_port: int = 8000) -> FastAPI:
+def create_app(key: str, backend_port: int = 8000, *, backend_host: str = "127.0.0.1") -> FastAPI:
     if len(key) < 32:
         raise RuntimeError("Run the private AI service via the HealthGuard launcher")
     lock = threading.Lock()
@@ -96,7 +96,7 @@ def create_app(key: str, backend_port: int = 8000) -> FastAPI:
         for attempt in range(2):
             try:
                 response = httpx.post(
-                    f"http://127.0.0.1:{backend_port}/api/v1/fallguard/internal/events",
+                    f"http://{backend_host}:{backend_port}/api/v1/fallguard/internal/events",
                     headers={"X-FallGuard-Key": key},
                     json={"elder_id": str(spec.elder_id), "user_id": str(spec.user_id), "event_id": event_id, "notify": spec.notify},
                     timeout=20, trust_env=False,
@@ -321,5 +321,14 @@ def create_app(key: str, backend_port: int = 8000) -> FastAPI:
 
 
 if __name__ == "__main__":
-    uvicorn.run(create_app(os.environ.get("FALLGUARD_SERVICE_KEY", ""), int(os.getenv("FALLGUARD_BACKEND_PORT", "8000"))),
-                host="127.0.0.1", port=int(os.getenv("FALLGUARD_SERVICE_PORT", "8001")), access_log=False)
+    app = create_app(
+        os.environ.get("FALLGUARD_SERVICE_KEY", ""),
+        int(os.getenv("FALLGUARD_BACKEND_PORT", "8000")),
+        backend_host=os.getenv("FALLGUARD_BACKEND_HOST", "127.0.0.1"),
+    )
+    uvicorn.run(
+        app,
+        host=os.getenv("FALLGUARD_LISTEN_HOST", "127.0.0.1"),
+        port=int(os.getenv("FALLGUARD_SERVICE_PORT", "8001")),
+        access_log=False,
+    )

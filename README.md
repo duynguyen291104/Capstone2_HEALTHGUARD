@@ -2,6 +2,16 @@
 
 Repository chung của nhóm HEALTHGUARD. Nhánh này triển khai module quản lý chăm sóc và nhắc uống thuốc cho người cao tuổi; thư mục `AI` dành cho phần phát hiện té ngã của thành viên khác.
 
+## Chạy cả hệ thống bằng Docker
+
+Mở Docker Desktop ở chế độ Linux containers. Tại thư mục gốc của bản clone, chạy:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\run-healthguard-docker.ps1
+```
+
+Mở [HealthGuard](http://localhost:3000). Docker chuẩn bị PostgreSQL, migration, API, worker, OCR, web và FallGuard dùng CPU. Xem [hướng dẫn Docker cho thành viên nhóm](docs/DOCKER.md) để thử video, dừng ứng dụng và đổi cổng.
+
 ## Phạm vi của module này
 
 - Đăng ký, đăng nhập, đăng xuất và phiên đăng nhập có thể thu hồi.

@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     telegram_webhook_secret: str | None = None
     fallguard_service_key: str | None = Field(default=None, min_length=32)
     fallguard_camera_code: str | None = None
+    fallguard_service_host: str = "127.0.0.1"
     fallguard_service_port: int = Field(default=8001, ge=1024, le=65535)
     tesseract_cmd: str | None = None
     tesseract_data_dir: str | None = None
