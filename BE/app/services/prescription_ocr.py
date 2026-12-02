@@ -195,6 +195,11 @@ def prepare_ocr_images(image: bytes) -> tuple[list[tuple[bytes, int]], list[str]
     if scale != 1:
         gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC if scale > 1 else cv2.INTER_AREA)
         steps.append("OpenCV: tăng kích thước chữ nhỏ" if scale > 1 else "OpenCV: giới hạn kích thước xử lý")
+    if height < 500 and width < 1000 and width >= 1.5 * height:
+        # Rotating or binarizing a short text strip can erase accents and fractions.
+        # Retain grayscale; compare a single text block with sparse text layout.
+        encoded = cv2.imencode(".png", gray)[1].tobytes()
+        return [(encoded, 6), (encoded, 11)], steps
     angle = deskew_angle(Image.fromarray(gray))
     if angle:
         gray = np.asarray(Image.fromarray(gray).rotate(angle, resample=Image.Resampling.BICUBIC, expand=True, fillcolor=255))
@@ -240,17 +245,20 @@ def parse_tsv(output: str) -> list[OcrLine]:
     return result
 
 
-_NUMBERED = re.compile(r"^\s*\d{1,2}\s*(?:[.),:-]\s*|[|]\s*|\s+(?=[A-Za-zÀ-ỹ]))(.+)$")
+_NUMBERED = re.compile(r"^\s*\d{1,2}\s*(?:[.),:|-]\s*|/\s*(?=[A-Za-zÀ-ỹ])|\s+(?=[A-Za-zÀ-ỹ]))(.+)$")
 _STRENGTH = re.compile(r"\d\s*(?:(?:mg|mcg|µg|g|ml|IU|UI)\b|%)", re.IGNORECASE)
-_INSTRUCTION = re.compile(r"\b(?:uong|wong|boi|thoa|nho|xit|tiem|ngam|nhai|cach dung|lieu dung|sang|trua|chieu|toi|ngay\s+\d|moi\s+lan|lan\s+uong)\b")
+_INSTRUCTION = re.compile(r"\b(?:uong|wong|boi|thoa|nho|xit|tiem|ngam|nhai|cach dung|lieu dung|sang|trua|chieu|toi|ngay(?=\s+(?:\d|uong\b|dung\b))|moi\s+lan|lan\s+uong)\b")
 _STOP = re.compile(r"^(?:loi\s+dan|bac\s+si|chu\s+y|tai\s+kham|hen\s+kham|da\s+tu\s+van|dung\s+thuoc\s+theo|nguoi\s+ke\s+don|chan\s+doan|benh\s+nhan|doi\s+chieu\s+anh)\b")
 _HEADING = re.compile(r"^(?:thuoc\s+dieu\s+tri|thuoc\s+va\s+cach\s+dung|ten\s+thuoc|danh\s+sach\s+thuoc|stt\s+ten\s+thuoc|thuoc\s+ham\s+luong)\b")
-_UNIT = r"(?:vien|viên|ống|ong|ml|giọt|giot|gói|goi|muỗng|muong|lần xịt|lan xit|nhát|nhat|mg|mcg|µg|g|iu|ui)"
-_DOSE = re.compile(rf"(?<![\d/.,-])(\d+(?:[.,]\d+)?|1/2|1/4|3/4)\s*({_UNIT})\b", re.IGNORECASE)
+_UNIT = r"(?:vien|viên|ống|ong|ml|giọt|giot|gói|goi|chai|muỗng|muong|lần xịt|lan xit|nhát|nhat|mg|mcg|µg|g|iu|ui)"
+_AMOUNT = r"(?:\d+\s*[/⁄]\s*\d+|\d+(?:[.,]\d+)?)"
+_TIMES = r"[x×]\s*\d+\s*l[ầa]n\b"
+_DOSE = re.compile(rf"(?<![\d/⁄.,-])({_AMOUNT})\s*({_UNIT}|v(?=\s*{_TIMES}))\b", re.IGNORECASE)
+_DISPENSED = re.compile(r"(?:^|[\s|])(?:[x×]\s*)?\d+\s*(viên|vien|gói|goi|ống|ong|tuýp|tuyp|chai|lọ|lo)\s*$", re.IGNORECASE)
 _PERIOD = re.compile(r"\b(?:buoi\s+)?(sang|trua|chieu|toi)\b(?!\s+(?:da|thieu|uu)\b)")
 _LABELS = {"sang": "Sáng", "trua": "Trưa", "chieu": "Chiều", "toi": "Tối"}
 _CLOCK = re.compile(r"(?<!\d)([01]?\d|2[0-3])\s*(?::\s*([0-5]\d)(?!\d)|h(?:\s*([0-5]\d))?\b|gio\b)")
-_FREQUENCY = re.compile(r"\b(?:ngay\s*(\d+)\s*lan|(\d+)\s*lan\s*(?:/\s*ngay|moi\s+ngay|mot\s+ngay))\b")
+_FREQUENCY = re.compile(rf"\b(?:ngay\s*(?:(?:uong|dung)\s+)?(?:{_AMOUNT}\s*(?:{_UNIT}|v)\s*[x×]\s*)?(\d+)\s*lan|(\d+)\s*lan\s*(?:/\s*ngay|moi\s+ngay|mot\s+ngay))\b")
 _DURATION = re.compile(r"\b(?:trong|lien tuc|dung|uong)\s+(\d{1,3})\s*ngay\b")
 
 
@@ -284,9 +292,16 @@ def _span_words(line: OcrLine, start: int, end: int) -> list[OcrWord]:
 
 
 def _number(value: str) -> float:
+    value = value.replace("⁄", "/")
     if "/" in value:
-        numerator, denominator = value.split("/")
-        return float(numerator) / float(denominator)
+        # Only the printed fractions this form can represent unambiguously are prefilled.
+        parts = value.split("/")
+        if any(len(part.strip()) > 6 for part in parts):
+            return 0
+        numerator, denominator = (int(part) for part in parts)
+        if denominator == 0 or numerator * 100 % denominator:
+            return 0
+        return numerator / denominator
     return float(value.replace(",", "."))
 
 
@@ -297,7 +312,7 @@ def _dose_candidates(value: str) -> list[tuple[float, str]]:
         amount = _number(match.group(1))
         if 0 < amount <= 10000:
             unit = _fold(match.group(2))
-            unit = {"vien": "viên", "ong": "ống", "giot": "giọt", "goi": "gói", "muong": "muỗng", "lan xit": "lần xịt", "nhat": "nhát"}.get(unit, unit)
+            unit = {"v": "viên", "vien": "viên", "ong": "ống", "giot": "giọt", "goi": "gói", "muong": "muỗng", "lan xit": "lần xịt", "nhat": "nhát"}.get(unit, unit)
             candidates.append((amount, unit))
     return candidates
 
@@ -312,17 +327,23 @@ def _extract_usage(instructions: str) -> tuple[float | None, str | None, list[Ad
     ambiguous_total = bool(re.search(r"\b(?:chia\s*(?:lam\s*)?\d+\s*lan|tong\s*lieu|lieu\s*ca\s*ngay)\b", folded))
     conditional = bool(re.search(r"\b(?:khi can|khi dau|neu|tuy|theo chi dinh|tang lieu|giam lieu)\b", folded))
     common = all_doses[0] if all_doses and len(set(all_doses)) == 1 and not ambiguous_total else None
-    dose_before_period = bool(periods and _dose_candidates(instructions[:periods[0].start()]) and len(set(all_doses)) > 1)
+    prefix_doses = _dose_candidates(instructions[:periods[0].start()]) if periods else []
+    shared_prefix = bool(prefix_doses and not _DOSE.search(instructions, periods[0].end()))
+    dose_before_period = bool(prefix_doses and not shared_prefix)
     if periods:
         for index, match in enumerate(periods):
             end = periods[index + 1].start() if index + 1 < len(periods) else len(instructions)
             before_start = periods[index - 1].end() if index else 0
             segment_doses = _dose_candidates(instructions[before_start:match.start()] if dose_before_period else instructions[match.end():end])
-            if not segment_doses and dose_before_period:
+            if dose_before_period and not segment_doses:
                 segment_doses = _dose_candidates(instructions[match.end():end])
-            dose = segment_doses[0] if segment_doses and len(set(segment_doses)) == 1 and not ambiguous_total else common
+            dose = segment_doses[0] if segment_doses and len(set(segment_doses)) == 1 and not ambiguous_total else None
+            if not segment_doses and shared_prefix:
+                dose = common
             explicit = next((hour for hour in hour_matches if match.start() <= hour.start() < end), None)
             administrations.append(Administration(label=_LABELS[match.group(1)], dose_amount=dose[0] if dose else None, dose_unit=dose[1] if dose else None, time_of_day=_time_value(explicit) if explicit else None))
+        if any(item.dose_amount is None for item in administrations):
+            common = None
     elif hour_matches:
         for match in hour_matches:
             administrations.append(Administration(label=_time_value(match), dose_amount=common[0] if common else None, dose_unit=common[1] if common else None, time_of_day=_time_value(match)))
@@ -334,10 +355,15 @@ def _extract_usage(instructions: str) -> tuple[float | None, str | None, list[Ad
         administrations = [Administration(label="Lịch dùng", dose_amount=common[0] if common else None, dose_unit=common[1] if common else None)]
     if frequency and len(administrations) != int(frequency.group(1) or frequency.group(2)):
         reviews.append(FieldReview(field="administrations", reason="Số lần/ngày và các buổi ghi trong đơn không khớp; kiểm tra ảnh gốc."))
+    elif not frequency and re.search(r"\bngay\s+(?:uong|dung)\s+\d+", folded) and re.search(r"\bmoi\s+lan\b", folded):
+        reviews.append(FieldReview(field="administrations", reason="Chưa đọc chắc số lần dùng trong ngày. Đối chiếu dòng cách dùng rồi bổ sung các lần còn thiếu."))
     if any(item.time_of_day is None for item in administrations):
         reviews.append(FieldReview(field="time_of_day", reason="Đơn chưa có giờ cụ thể; chọn giờ theo hướng dẫn đã xác nhận."))
     if not common:
         reason = "Liều khác nhau giữa các lần dùng; kiểm tra từng lịch bên dưới." if all_doses and len(set(all_doses)) > 1 else "Chưa đọc được liều mỗi lần rõ ràng hoặc liều là khoảng/tổng ngày; cần nhập theo đơn."
+        fraction = next((match for match in _DOSE.finditer(instructions) if re.search(r"[/⁄]", match[1]) and _number(match[1]) == 0), None)
+        if fraction:
+            reason = f"Đơn ghi “{fraction.group()}”. Ô liều chỉ lưu tối đa hai chữ số thập phân nên hệ thống giữ nguyên phân số trong cách dùng và để trống liều."
         reviews.append(FieldReview(field="dose_amount", reason=reason))
     weekdays = None
     if frequency or re.search(r"\b(?:hang ngay|moi ngay|ngay (?:uong|dung)|uong ngay)\b", folded):
@@ -372,13 +398,22 @@ def draft_rows(text: str, lines: list[OcrLine] | None = None) -> list[Prescripti
         numbered = _NUMBERED.match(block[0].text)
         names: list[str] = []
         directions: list[str] = []
+        dispensed_unit = None
         for index, line in enumerate(block):
             content = (numbered.group(1) if index == 0 and numbered else line.text).strip(" |•\t")
             folded = _fold(content)
             instruction = _instruction_match(content)
+            heading = content[:instruction.start()] if instruction else content
+            quantity = _DISPENSED.search(heading.rstrip(" |:-"))
+            if quantity and (not directions or _DISPENSED.fullmatch(content)):
+                dispensed_unit = quantity.group(1)
+                if _DISPENSED.fullmatch(content):
+                    continue
+                if not instruction:
+                    content = content[:quantity.start()].rstrip(" |")
             if instruction:
                 before, after = content[:instruction.start()].strip(" |:-"), content[instruction.start():].strip()
-                if before and not directions:
+                if any(char.isalpha() for char in before) and not directions:
                     names.append(re.sub(r"\s+[x×]\s*\d+\b.*$", "", before, flags=re.IGNORECASE))
                 directions.append(after)
             elif directions:
@@ -389,13 +424,23 @@ def draft_rows(text: str, lines: list[OcrLine] | None = None) -> list[Prescripti
         name = " ".join(names)
         name = re.sub(r"\s+[x×]\s*\d+\b.*$", "", name, flags=re.IGNORECASE)
         name = re.sub(r"\s*[|]\s*\d+(?:[.,]\d+)?\s*" + _UNIT + r"\b.*$", "", name, flags=re.IGNORECASE)
-        name = re.sub(r"\s+\d+\s*(?:viên|vien|ống|ong|gói|goi|tuýp|tuyp|chai|lọ|lo)\s*$", "", name, flags=re.IGNORECASE).strip(" |")
-        if not name or not any(char.isalpha() for char in name) or not (block_section or _STRENGTH.search(name)):
+        name = _DISPENSED.sub("", name).strip(" |")
+        numbered_rx = numbered and directions and (dispensed_unit or (drafts and "(" in name and ")" in name))
+        if not name or not any(char.isalpha() for char in name) or not (block_section or _STRENGTH.search(name) or numbered_rx):
             return
         if re.match(r"^(?:loi dan|benh nhan|chan doan|tai kham|uong|lieu)\b", _fold(name)):
             return
         instructions = "\n".join(directions)[:3000]
         amount, unit, administrations, weekdays, duration, reviews = _extract_usage(instructions)
+        # Compare only mutually exclusive solid forms. A box or bottle can
+        # legitimately be dispensed while the directions use tablets or ml.
+        if dispensed_unit and _fold(dispensed_unit) in {"vien", "goi"}:
+            conflicting = [slot for slot in administrations if slot.dose_unit in {"viên", "gói"} and _fold(slot.dose_unit) != _fold(dispensed_unit)]
+            if conflicting:
+                reviews.append(FieldReview(field="dose_unit", reason=f"Cột số lượng ghi “{dispensed_unit}”, còn cách dùng ghi “{conflicting[0].dose_unit}”. Cần làm rõ đơn vị trước khi tạo lịch."))
+                unit = None
+                for slot in conflicting:
+                    slot.dose_unit = None
         words = [word for line in block for word in line.words]
         confidence = round(sum(word.confidence * len(word.text) for word in words) / max(1, sum(len(word.text) for word in words)), 1) if words else None
         name_tokens = set(re.findall(r"[\w]+(?:[.,]\d+)?", _fold(name)))
@@ -420,7 +465,14 @@ def draft_rows(text: str, lines: list[OcrLine] | None = None) -> list[Prescripti
                         for field, group in (("dose_amount", 1), ("dose_unit", 2)):
                             weak_fields.setdefault(field, []).extend(word for word in _span_words(line, match.start(group), match.end(group)) if word.confidence < 80)
                 folded_line = _fold(line.text)
-                for field, pattern in (("time_of_day", _CLOCK), ("administrations", _FREQUENCY), ("duration_days", _DURATION), ("days_of_week", re.compile(r"\bthu\s*([2-7])\b"))):
+                for frequency in _FREQUENCY.finditer(folded_line, position.start()):
+                    count_span = frequency.span(1 if frequency.group(1) else 2)
+                    weak_count = [word for word in _span_words(line, *count_span) if word.confidence < 80]
+                    weak_context = [word for word in _span_words(line, *frequency.span()) if word.confidence < 80]
+                    weak_fields.setdefault("administrations", []).extend(weak_count)
+                    if weak_context and not weak_count:
+                        reviews.append(FieldReview(field="administrations", reason="Đã đọc được con số, nhưng chữ xung quanh chưa rõ. Đối chiếu số lần dùng với đơn gốc.", confidence=min(word.confidence for word in weak_context)))
+                for field, pattern in (("time_of_day", _CLOCK), ("duration_days", _DURATION), ("days_of_week", re.compile(r"\bthu\s*([2-7])\b"))):
                     for match in pattern.finditer(folded_line):
                         if match.start() >= position.start():
                             weak_fields.setdefault(field, []).extend(word for word in _span_words(line, match.start(), match.end()) if word.confidence < 80)
@@ -460,8 +512,16 @@ def draft_rows(text: str, lines: list[OcrLine] | None = None) -> list[Prescripti
             continue
         if re.match(r"^(?:stt|so luong|don vi tinh|cach dung|lieu dung)\s*$", folded):
             continue
+        if _DISPENSED.fullmatch(line):
+            if block:
+                block.append(record)
+            continue
         numbered = _NUMBERED.match(line)
         instruction = _instruction_match(line)
+        # A clipped number can leave a leading dot on an otherwise clear name.
+        if line.startswith((".", "•")) and _STRENGTH.search(line) and not instruction:
+            line = line.lstrip(".• ")
+            record = OcrLine(line, record.words)
         following = records[record_index + 1].text if record_index + 1 < len(records) else ""
         following_instruction = _instruction_match(following)
         continuation_expected = section and (_STRENGTH.search(following) or (following_instruction and following_instruction.start() == 0))
@@ -469,7 +529,8 @@ def draft_rows(text: str, lines: list[OcrLine] | None = None) -> list[Prescripti
         unnumbered = bool(_STRENGTH.search(line) or continuation_expected) and not (instruction and instruction.start() == 0) and not looks_like_daily_direction and bool(re.match(r"^[A-Za-zÀ-ỹ]", line))
         if numbered or unnumbered:
             content = " ".join(item.text for item in block)
-            continuation = bool(block and not numbered and (line.startswith("(") or ("(" in content and ")" not in content)))
+            already_has_directions = any(_instruction_match(item.text) for item in block)
+            continuation = bool(block and not numbered and not already_has_directions and (line.startswith("(") or ("(" in content and ")" not in content)))
             if not continuation:
                 flush()
                 block = [OcrLine(line, record.words)]
@@ -550,6 +611,7 @@ def _extract_document(image: bytes) -> OcrResult:
         candidates, steps = prepare_ocr_images(image)
         best: tuple[str, list[PrescriptionDraft]] | None = None
         timed_out = False
+        candidate_names: list[list[str]] = []
         for index, (candidate, psm) in enumerate(candidates):
             remaining = deadline - time.monotonic()
             if remaining <= .1:
@@ -572,6 +634,7 @@ def _extract_document(image: bytes) -> OcrResult:
             if not text:
                 continue
             drafts = draft_rows(text, lines)
+            candidate_names.append([row.medication_name for row in drafts])
             def score(item: tuple[str, list[PrescriptionDraft]]) -> tuple[float, int, int]:
                 rows = item[1]
                 trustworthy_fields = 0.0
@@ -601,7 +664,7 @@ def _extract_document(image: bytes) -> OcrResult:
             if best is None or score((text, drafts)) > score(best):
                 best = (text, drafts)
             if index:
-                steps.append("OpenCV: thử ngưỡng sáng thích nghi; OCR bố cục thay thế")
+                steps.append("OCR: thử bố cục thay thế")
             if drafts and quality_for(drafts).coverage_percent >= 80 and all((row.confidence or 0) >= 85 for row in drafts):
                 break
         if best is None:
@@ -609,6 +672,11 @@ def _extract_document(image: bytes) -> OcrResult:
                 raise AppError(504, "OCR_TIMEOUT", "OCR mất quá nhiều thời gian. Hãy thử ảnh rõ hơn hoặc nhập thủ công")
             raise AppError(422, "OCR_NO_TEXT", "Không đọc được chữ trong ảnh; hãy chụp rõ toàn bộ đơn thuốc hoặc nhập thủ công")
         text, drafts = best
+        for row_index, row in enumerate(drafts):
+            for names in candidate_names:
+                if len(names) == len(drafts) and names[row_index].casefold() != row.medication_name.casefold():
+                    row.field_reviews.append(FieldReview(field="medication_name", reason="Hai lượt đọc cho tên hoặc hàm lượng khác nhau. Đối chiếu cách viết trên ảnh gốc."))
+                    break
         quality = quality_for(drafts, round((time.monotonic() - started) * 1000), steps)
         notices = ["Đối chiếu ảnh gốc, đặc biệt tên/hàm lượng và liều ở các ô được đánh dấu, trước khi tạo lịch.", "Tỷ lệ điền sẵn là số ô có dữ liệu, không phải độ chính xác OCR; tên/giờ/ngày có thể cần sửa.", "Chỉ đọc liều ghi rõ trong cách dùng. Hàm lượng và số lượng cấp không được dùng để suy ra liều hay thời gian điều trị."]
         if quality.coverage_percent < 70:

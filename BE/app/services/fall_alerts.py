@@ -8,10 +8,13 @@ from app.models import CareGroupMember, ElderProfile, FallAlert, GroupRole, User
 from app.services.telegram import telegram_client
 
 
-async def record_fall(db, elder: ElderProfile, event_id: str, source: str, notify: bool) -> FallAlert:
+async def record_fall(db, elder: ElderProfile, event_id: str, source: str, notify: bool, *,
+                      camera_name: str | None = None, outcome: str = "confirmed", clip_ms: int | None = None,
+                      snapshot: bytes | None = None, demo: bool = False) -> FallAlert:
     """Reserve the event ID before sending; duplicate events never resend."""
     elder_id, group_id, full_name = elder.id, elder.group_id, elder.full_name
-    alert = FallAlert(id=event_id, elder_id=elder_id, source=source, telegram_status="pending" if notify else "suppressed", sent=0, failed=0)
+    alert = FallAlert(id=event_id, elder_id=elder_id, source=source, outcome=outcome, camera_name=camera_name,
+                      snapshot=snapshot, clip_ms=clip_ms, telegram_status="pending" if notify else "suppressed", sent=0, failed=0)
     db.add(alert)
     try:
         await db.commit()
@@ -40,12 +43,13 @@ async def record_fall(db, elder: ElderProfile, event_id: str, source: str, notif
     elif not chats:
         alert.telegram_status = "no_recipients"
     else:
-        source_label = "camera trực tiếp" if source == "camera" else "video tải lên"
-        text = (
-            f"[HealthGuard • TÉ NGÃ] {full_name}\n"
-            f"FallGuard phát hiện sự kiện trong {source_label}. "
-            "Hãy kiểm tra trực tiếp; đây không phải kết luận y tế."
-        )
+        severity = "NGHI NGỜ TÉ NGÃ" if outcome == "suspected" else "AI XÁC NHẬN TÉ NGÃ"
+        if source == "video":
+            label = "VIDEO MẪU" if demo else "VIDEO TẢI LÊN"
+            position = f" ở giây {clip_ms / 1000:.2f}" if clip_ms is not None else ""
+            text = f"[HealthGuard • {label}] {severity}\nHồ sơ: {full_name}\nHãy xem lại đoạn ghi hình{position} trong lịch sử AI."
+        else:
+            text = f"[HealthGuard • {severity}] {full_name}\nCamera: {camera_name or 'Camera trực tiếp'}\nHãy đến kiểm tra trực tiếp."
         outcomes = await asyncio.gather(
             *(telegram_client.send_message(chat_id=chat, text=text) for chat in chats), return_exceptions=True,
         )

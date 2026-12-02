@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import or_, select
@@ -34,23 +34,41 @@ def as_utc(value: datetime) -> datetime:
     return value.astimezone(UTC)
 
 
-async def ensure_occurrences(db: AsyncSession, now: datetime | None = None) -> int:
+async def ensure_occurrences(
+    db: AsyncSession,
+    now: datetime | None = None,
+    *,
+    group_id: uuid.UUID | None = None,
+    target_date: date | None = None,
+) -> int:
     now = as_utc(now or datetime.now(UTC))
-    horizon = now + timedelta(hours=get_settings().occurrence_horizon_hours)
+    settings = get_settings()
+    if target_date is not None:
+        timezone = ZoneInfo(settings.default_timezone)
+        # Past dates are history, not a request to invent missed doses.
+        if target_date < now.astimezone(timezone).date():
+            return 0
+        window_start = datetime.combine(target_date, time.min, timezone).astimezone(UTC)
+        window_end = datetime.combine(target_date + timedelta(days=1), time.min, timezone).astimezone(UTC)
+    else:
+        window_start = now - timedelta(hours=24)
+        window_end = now + timedelta(hours=settings.occurrence_horizon_hours)
+    statement = (
+        select(MedicationSchedule)
+        .options(selectinload(MedicationSchedule.medication).selectinload(Medication.elder))
+        .join(Medication, Medication.id == MedicationSchedule.medication_id)
+        .join(ElderProfile, ElderProfile.id == Medication.elder_id)
+        .where(
+            MedicationSchedule.is_active.is_(True),
+            Medication.is_active.is_(True),
+            ElderProfile.is_active.is_(True),
+        )
+    )
+    if group_id is not None:
+        statement = statement.where(ElderProfile.group_id == group_id)
     schedules = (
         await db.scalars(
-            select(MedicationSchedule)
-            .options(
-                selectinload(MedicationSchedule.medication).selectinload(Medication.elder)
-            )
-            .join(Medication, Medication.id == MedicationSchedule.medication_id)
-            .join(ElderProfile, ElderProfile.id == Medication.elder_id)
-            .where(
-                MedicationSchedule.is_active.is_(True),
-                Medication.is_active.is_(True),
-                ElderProfile.is_active.is_(True),
-            )
-            .with_for_update(of=MedicationSchedule, skip_locked=True)
+            statement.with_for_update(of=MedicationSchedule, skip_locked=target_date is None)
         )
     ).all()
     # Updated versions become effective only after their edit boundary. The
@@ -66,8 +84,8 @@ async def ensure_occurrences(db: AsyncSession, now: datetime | None = None) -> i
     values: list[dict] = []
     for schedule in schedules:
         timezone = ZoneInfo(schedule.timezone)
-        first_day = (now - timedelta(hours=24)).astimezone(timezone).date()
-        last_day = horizon.astimezone(timezone).date()
+        first_day = window_start.astimezone(timezone).date()
+        last_day = window_end.astimezone(timezone).date()
         cursor = first_day
         while cursor <= last_day:
             medication = schedule.medication
@@ -80,7 +98,8 @@ async def ensure_occurrences(db: AsyncSession, now: datetime | None = None) -> i
                 scheduled_for = local_time.astimezone(UTC)
                 effective_from = effective_times.get(str(schedule.id))
                 if (
-                    now - timedelta(hours=24) <= scheduled_for <= horizon
+                    window_start <= scheduled_for <= window_end
+                    and (target_date is None or scheduled_for < window_end)
                     and (effective_from is None or scheduled_for >= effective_from)
                 ):
                     values.append(
@@ -361,6 +380,12 @@ async def dispatch_notifications(
             action_url=url,
             action_label=label,
         )
+        if not result.attempted:
+            # Local-only runs and an unlinked account are not provider failures.
+            # Keep the retry budget for actual requests once Telegram is ready.
+            attempt.error = result.error
+            attempt.next_attempt_at = now + timedelta(minutes=5)
+            continue
         attempt.delivery_attempt_count += 1
         attempt.delivered = result.delivered
         attempt.provider_message_id = result.message_id

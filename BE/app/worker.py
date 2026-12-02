@@ -39,9 +39,12 @@ async def run_forever() -> None:
 
 
 def main() -> None:
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     parser = argparse.ArgumentParser(description="HealthGuard medication reminder worker")
     parser.add_argument("--once", action="store_true", help="Run one cycle and exit")
     args = parser.parse_args()
+    if not get_settings().telegram_bot_token:
+        logger.warning("Telegram delivery is disabled: bot token is not configured; dose generation continues")
     asyncio.run(run_cycle() if args.once else run_forever())
 
 

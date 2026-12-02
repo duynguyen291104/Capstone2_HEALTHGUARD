@@ -12,6 +12,7 @@ import {
   UserRoundCog,
   UsersRound,
   Video,
+  Film,
   X,
 } from "lucide-react";
 import Link from "next/link";
@@ -28,6 +29,7 @@ const navItems = [
   { href: "/nguoi-cham-soc", label: "Người chăm sóc", shortLabel: "Chăm sóc", icon: UserRoundCog, ownerOnly: true },
   { href: "/lich-thuoc", label: "Thuốc & lịch uống", shortLabel: "Lịch thuốc", icon: Pill },
   { href: "/te-nga", label: "Phát hiện té ngã", shortLabel: "Té ngã", icon: Video },
+  { href: "/phan-tich-video", label: "Phân tích video AI", shortLabel: "Video AI", icon: Film },
   { href: "/thong-bao", label: "Kết nối thông báo", shortLabel: "Thông báo", icon: BellRing },
 ];
 

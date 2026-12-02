@@ -20,6 +20,8 @@ type AuthResponse = {
     email: string;
     phone?: string | null;
     telegram_linked?: boolean;
+    telegram_delivery_configured?: boolean;
+    telegram_link_configured?: boolean;
   };
   groups: Array<{ id: string; name: string; role: "OWNER" | "CAREGIVER" }>;
   default_group_id: string | null;
@@ -168,7 +170,7 @@ export const authApi = {
 
 export const eldersApi = {
   list: () => request<Elder[]>("/elders"),
-  create: (body: Omit<Elder, "id" | "group_id" | "is_active" | "can_view_medications" | "can_confirm_doses" | "can_view_diagnoses">) =>
+  create: (body: Omit<Elder, "id" | "group_id" | "is_active" | "can_view_medications" | "can_confirm_doses" | "can_view_diagnoses" | "diagnosed_conditions" | "current_medications_note"> & Partial<Pick<Elder, "diagnosed_conditions" | "current_medications_note">>) =>
     request<Elder>("/elders", { method: "POST", body }),
   update: (id: string, body: Partial<Omit<Elder, "id" | "group_id" | "is_active" | "can_view_medications" | "can_confirm_doses" | "can_view_diagnoses">>) =>
     request<Elder>(`/elders/${id}`, { method: "PATCH", body }),
@@ -178,26 +180,32 @@ const fallPath = (elderId: string) => `/elders/${encodeURIComponent(elderId)}/fa
 
 export type FallEvent = {
   id: string; source: "camera" | "video"; telegram_status: string;
+  outcome: "suspected" | "confirmed"; camera_name: string | null; clip_ms: number | null; has_snapshot: boolean;
   sent: number; failed: number; created_at: string;
 };
 
+export type FallVideoProfile = "auto" | "normal" | "urfd";
 export type FallVideoResult = {
+  deliveries: string[];
   event_ids: string[]; frames: number; pose_frames: number; predictions: number;
+  outcome: "confirmed" | "suspected" | "insufficient" | "no_signal";
+  signal_ms: number | null; sampled_frames: number;
+  profile: "normal" | "urfd";
   bounded: boolean; video_path: string | null;
 };
 
 export const fallApi = {
   health: (id: string) => request<{ ready: boolean }>(`${fallPath(id)}/health`),
   history: (id: string) => request<FallEvent[]>(`${fallPath(id)}/events`),
-  startCamera: (id: string, index: number, notify: boolean, deviceCode: string) =>
-    request<{ session_id: string }>(`${fallPath(id)}/camera`, { method: "POST", body: { index, notify, device_code: deviceCode } }),
+  startCamera: (id: string, options: { index: number; notify: boolean; device_code: string; phone_ip?: string | null; phone_port?: number; camera_name: string }) =>
+    request<{ session_id: string }>(`${fallPath(id)}/camera`, { method: "POST", body: options }),
   camera: (id: string, session: string, action: "status" | "stop", signal?: AbortSignal) =>
-    request<{ status: string; jpeg: string | null; error: string | null; state: string }>(
+    request<{ status: string; jpeg: string | null; error: string | null; state: string; posture: string | null; probability: number | null }>(
       `${fallPath(id)}/camera/${session}/${action}`, { method: "POST", signal },
     ),
-  video: (id: string, file: File, suffix: string, urfd: boolean, notify: boolean) =>
+  video: (id: string, file: File, suffix: string, profile: FallVideoProfile, notify: boolean) =>
     request<FallVideoResult>(`${fallPath(id)}/video?${new URLSearchParams({
-      suffix, profile: urfd ? "urfd" : "normal", notify: String(notify && !urfd),
+      suffix, profile, notify: String(notify),
     })}`, { method: "POST", body: file }),
 };
 

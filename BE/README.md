@@ -116,6 +116,12 @@ Phần thuốc vẫn chạy khi chưa cấu hình Telegram; các lần gửi s�
 4. Chủ nhóm đăng nhập, vào **Kết nối thông báo** để tạo liên kết Telegram (`POST /api/v1/auth/telegram-link`).
 5. Mở `deep_link` trả về và nhấn Start trong Telegram trong vòng 15 phút.
 
+Khi chạy bằng `run-healthguard.cmd`, launcher tự đăng ký webhook. Nếu tunnel SSH không lên,
+launcher chuyển sang nhận tin trực tiếp bằng Telegram `getUpdates`, giữ các lệnh đang chờ.
+Để dùng cách nhận trực tiếp ngay từ đầu, chạy `run-healthguard.cmd --telegram-polling`.
+Chỉ chạy một bản nhận tin cho cùng bot; chế độ nhận trực tiếp tắt webhook của bot đó.
+Nếu Telegram chỉ nhận `/start`, dùng lệnh `/start` kèm mã được hiển thị trong mục Kết nối thông báo.
+
 Backend không nhận `chat_id` trực tiếp từ form người dùng. Webhook đã xác thực sẽ liên kết
 `chat_id` với tài khoản. Tin nhắc có nút mở:
 `/hom-nay?date=YYYY-MM-DD&occurrence=<UUID>` trên frontend.

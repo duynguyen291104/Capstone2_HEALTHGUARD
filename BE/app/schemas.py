@@ -97,6 +97,8 @@ class UserOut(ORMModel):
     full_name: str
     phone: str | None
     telegram_linked: bool = False
+    telegram_delivery_configured: bool = False
+    telegram_link_configured: bool = False
 
 
 class GroupSummary(ORMModel):

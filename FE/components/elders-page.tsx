@@ -24,8 +24,6 @@ const emptyForm = {
   sex: "",
   height_cm: "",
   weight_kg: "",
-  diagnosed_conditions: "",
-  current_medications_note: "",
   mobility_level: "",
   sleep_habits: "",
   emergency_contact_name: "",
@@ -42,8 +40,6 @@ function toForm(elder?: Elder | null): ElderFormState {
     sex: elder.sex ?? "",
     height_cm: elder.height_cm?.toString() ?? "",
     weight_kg: elder.weight_kg?.toString() ?? "",
-    diagnosed_conditions: elder.diagnosed_conditions?.join(", ") ?? "",
-    current_medications_note: elder.current_medications_note ?? "",
     mobility_level: elder.mobility_level ?? "",
     sleep_habits: elder.sleep_habits ?? "",
     emergency_contact_name: elder.emergency_contact_name ?? "",
@@ -85,8 +81,6 @@ function ElderForm({ elder, onSaved, onClose, onBusyChange }: { elder?: Elder | 
     if (!/^\+?[0-9 ().-]+$/.test(contactPhone) || phoneDigits < 8 || phoneDigits > 15) return setError("Số điện thoại khẩn cấp cần có từ 8 đến 15 chữ số.");
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
     if (values.date_of_birth && (!isCalendarDate(values.date_of_birth) || values.date_of_birth > today)) return setError("Ngày sinh phải hợp lệ và không ở tương lai.");
-    const conditions = [...new Set(values.diagnosed_conditions.split(/[,\n]/).map(item => item.trim()).filter(Boolean))];
-    if (conditions.length > 100 || conditions.some(item => item.length > 200)) return setError("Tối đa 100 bệnh đã chẩn đoán; mỗi mục tối đa 200 ký tự.");
     setSaving(true);
     onBusyChange(true);
     setError("");
@@ -96,8 +90,6 @@ function ElderForm({ elder, onSaved, onClose, onBusyChange }: { elder?: Elder | 
       sex: values.sex || "UNDISCLOSED",
       height_cm: nullableNumber(values.height_cm),
       weight_kg: nullableNumber(values.weight_kg),
-      diagnosed_conditions: conditions,
-      current_medications_note: nullable(values.current_medications_note),
       mobility_level: nullable(values.mobility_level),
       sleep_habits: nullable(values.sleep_habits),
       emergency_contact_name: nullable(values.emergency_contact_name),
@@ -135,8 +127,6 @@ function ElderForm({ elder, onSaved, onClose, onBusyChange }: { elder?: Elder | 
       </SelectField>
       <Field label="Chiều cao (cm)" type="number" disabled={saving} min="30" max="250" step="0.1" value={values.height_cm} onChange={(event) => update("height_cm", event.target.value)} />
       <Field label="Cân nặng (kg)" type="number" disabled={saving} min="1" max="400" step="0.1" value={values.weight_kg} onChange={(event) => update("weight_kg", event.target.value)} />
-      <TextareaField label="Bệnh đã được chẩn đoán" disabled={saving} hint="Ngăn cách bằng dấu phẩy, theo thông tin từ cơ sở y tế." value={values.diagnosed_conditions} onChange={(event) => update("diagnosed_conditions", event.target.value)} />
-      <TextareaField label="Thuốc đang sử dụng (ghi chú)" maxLength={3000} disabled={saving} value={values.current_medications_note} onChange={(event) => update("current_medications_note", event.target.value)} />
       <TextareaField label="Thói quen ngủ" maxLength={2000} disabled={saving} value={values.sleep_habits} onChange={(event) => update("sleep_habits", event.target.value)} />
       <div className="field-pair">
         <Field label="Người liên hệ khẩn cấp *" required maxLength={150} disabled={saving} value={values.emergency_contact_name} onChange={(event) => update("emergency_contact_name", event.target.value)} />

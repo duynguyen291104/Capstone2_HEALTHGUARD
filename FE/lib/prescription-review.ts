@@ -25,6 +25,26 @@ export type ReviewMedication = {
 
 export const weekDays = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
 
+export function missingPeriodTimes(rows: ReviewMedication[]): Map<string, Set<string>> {
+  const periods = new Map<string, Set<string>>();
+  for (const row of rows) {
+    if (!row.included || !row.source) continue;
+    const needsIndividualReview = row.source.field_reviews.some(note =>
+      note.field === "administrations" || (note.field === "time_of_day" && note.confidence != null));
+    const directions = row.instructions.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replaceAll("đ", "d");
+    if (needsIndividualReview || /\b(khi can|khi dau|cach ngay|ngay chan|ngay le|tang lieu|giam lieu|neu|tuy|theo chi dinh)\b/.test(directions)) continue;
+    for (const slot of row.administrations) {
+      if (slot.time || !["Sáng", "Trưa", "Chiều", "Tối"].includes(slot.label)) continue;
+      if (row.editedFields.includes(`slot-${slot.id}:time_of_day`)) continue;
+      if (row.administrations.filter(item => item.label === slot.label).length !== 1) continue;
+      const ids = periods.get(slot.label) ?? new Set<string>();
+      ids.add(slot.id);
+      periods.set(slot.label, ids);
+    }
+  }
+  return periods;
+}
+
 export function reviewFieldHint(row: ReviewMedication, field: string, empty = false): string | undefined {
   const genericField = field.startsWith("slot-") ? field.split(":").at(-1) : field;
   const note = row.source?.field_reviews?.find(item => item.field === field || item.field === genericField);
@@ -46,8 +66,8 @@ export function createReviewMedication(draft: PrescriptionDraft | null, id: stri
       id: `${id}-${index}`,
       requestKey: createRequestKey(),
       label: item.label,
-      doseAmount: (item.dose_amount ?? draft?.dose_amount) == null ? "" : String(item.dose_amount ?? draft?.dose_amount),
-      doseUnit: item.dose_unit ?? draft?.dose_unit ?? "",
+      doseAmount: item.dose_amount == null ? "" : String(item.dose_amount),
+      doseUnit: item.dose_unit ?? "",
       time: item.time_of_day?.slice(0, 5) ?? "",
     })),
     days: draft?.days_of_week ?? [],

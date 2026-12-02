@@ -3,7 +3,7 @@
 import { BellRing, ExternalLink, RefreshCw, Send, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { useAuth } from "@/components/auth-provider";
-import { Button, ErrorNotice, PageHeader, SuccessNotice } from "@/components/ui";
+import { Button, ErrorNotice, PageHeader, SuccessNotice, TextareaField } from "@/components/ui";
 import { authApi, getErrorMessage } from "@/lib/api";
 import type { TelegramLink } from "@/lib/types";
 
@@ -54,6 +54,11 @@ export function NotificationsPage() {
         <div className="info-box"><ShieldCheck size={18} aria-hidden="true" /><p>Bạn vẫn xem lịch và xác nhận trên web theo phân công. Người chăm sóc không cần liên kết Telegram.</p></div>
       ) : <>
       {error ? <ErrorNotice message={error} /> : null}
+      {user?.telegram_delivery_configured === false ? (
+        <ErrorNotice message="Máy chủ chưa bật gửi Telegram. Lịch thuốc vẫn hiển thị trên web; thông báo Telegram chỉ được gửi sau khi cấu hình bot và chạy tiến trình nhắc thuốc." />
+      ) : user?.telegram_link_configured === false && !user?.telegram_linked ? (
+        <ErrorNotice message="Máy chủ chưa cấu hình đủ thông tin để liên kết Telegram. Hãy hoàn tất cấu hình bot trước khi tạo liên kết." />
+      ) : null}
       {user?.telegram_linked ? (
         <SuccessNotice message="Tài khoản này đã được liên kết với Telegram." />
       ) : null}
@@ -74,7 +79,7 @@ export function NotificationsPage() {
 
           <div className="notification-connect-card__actions">
             {!user?.telegram_linked ? (
-              <Button type="button" onClick={createLink} loading={creating} disabled={checking}>
+              <Button type="button" onClick={createLink} loading={creating} disabled={checking || user?.telegram_link_configured === false}>
                 <BellRing size={18} aria-hidden="true" /> Tạo liên kết Telegram
               </Button>
             ) : null}
@@ -88,9 +93,17 @@ export function NotificationsPage() {
               <div>
                 <strong>Liên kết đã sẵn sàng</strong>
                 <span>Hết hạn lúc {new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(link.expires_at))}</span>
+                <TextareaField
+                  label="Lệnh liên kết dự phòng"
+                  readOnly
+                  rows={2}
+                  value={`/start ${new URL(link.deep_link).searchParams.get("start") ?? ""}`}
+                  onFocus={(event) => event.currentTarget.select()}
+                  hint="Nếu bot chỉ nhận /start, hãy sao chép nguyên lệnh có mã ở trên và dán vào cuộc trò chuyện với bot trước khi hết hạn."
+                />
               </div>
               <a className="button button--primary" href={link.deep_link} target="_blank" rel="noreferrer">
-                Mở Telegram <ExternalLink size={17} aria-hidden="true" />
+                Mở Telegram để liên kết <ExternalLink size={17} aria-hidden="true" />
               </a>
             </div>
           ) : null}

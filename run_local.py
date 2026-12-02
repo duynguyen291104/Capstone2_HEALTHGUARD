@@ -33,8 +33,12 @@ SSH = Path(os.environ.get("WINDIR", r"C:\Windows")) / "System32" / "OpenSSH" / "
 TASKKILL = Path(os.environ.get("WINDIR", r"C:\Windows")) / "System32" / "taskkill.exe"
 PORTABLE_NODE = Path(os.environ.get("LOCALAPPDATA", "")) / "HealthGuardTools" / "node-v24.19.0-win-x64"
 NEXT_CLI = FRONTEND_DIR / "node_modules" / "next" / "dist" / "bin" / "next"
-TUNNEL_URL_PATTERN = re.compile(r"https://[a-z0-9.-]+\.lhr\.life")
+TUNNEL_URL_PATTERN = re.compile(r"https://[a-z0-9-]+\.(?:lhr\.life|lhr\.rocks|localhost\.run)(?=[/\s\x1b\"']|$)")
 TELEGRAM_ENV_KEYS = ("TELEGRAM_BOT_TOKEN", "TELEGRAM_BOT_USERNAME", "TELEGRAM_WEBHOOK_SECRET")
+
+
+class TelegramSetupError(RuntimeError):
+    """Only fixed, credential-free messages are safe for launcher output."""
 
 
 def load_env() -> dict[str, str]:
@@ -109,6 +113,7 @@ def wait_for_tunnel(process: subprocess.Popen[str], timeout_seconds: float = 30)
     output: queue.Queue[str | None] = queue.Queue(maxsize=100)
     threading.Thread(target=stream_lines, args=(process, output), daemon=True).start()
     deadline = time.monotonic() + timeout_seconds
+    failure = "Không nhận được địa chỉ HTTPS từ tunnel trong thời gian chờ."
     while time.monotonic() < deadline:
         try:
             line = output.get(timeout=min(1, max(.1, deadline - time.monotonic())))
@@ -118,29 +123,55 @@ def wait_for_tunnel(process: subprocess.Popen[str], timeout_seconds: float = 30)
             continue
         if line is None:
             break
+        for marker, explanation in (
+            ("Could not resolve hostname", "Không phân giải được DNS của localhost.run."),
+            ("Connection timed out", "Kết nối SSH tới localhost.run bị hết thời gian chờ."),
+            ("Connection refused", "Máy chủ từ chối kết nối SSH."),
+            ("Permission denied", "SSH bị từ chối xác thực hoặc không đọc được cấu hình SSH."),
+            ("REMOTE HOST IDENTIFICATION HAS CHANGED", "Khóa máy chủ SSH đã thay đổi; cần kiểm tra lại máy chủ."),
+        ):
+            if marker in line:
+                failure = explanation
         match = TUNNEL_URL_PATTERN.search(line)
         if match:
             return match.group(0)
-    raise RuntimeError("Không tạo được HTTPS tunnel cho Telegram")
+    raise TelegramSetupError(failure)
 
 
 def set_telegram_webhook(env: dict[str, str], public_url: str) -> None:
     token, secret = env.get("TELEGRAM_BOT_TOKEN", ""), env.get("TELEGRAM_WEBHOOK_SECRET", "")
     if not token or not secret:
-        raise RuntimeError("Telegram chưa có bot token hoặc webhook secret")
-    body = urllib.parse.urlencode({
+        raise TelegramSetupError("Telegram chưa có bot token hoặc webhook secret")
+    telegram_setup_request(env, "setWebhook", {
         "url": f"{public_url}/api/v1/integrations/telegram/webhook", "secret_token": secret,
         # Telegram's default keeps pending updates, including unused link codes.
-    }).encode()
-    request = urllib.request.Request(f"https://api.telegram.org/bot{token}/setWebhook", data=body, method="POST")
+    })
+
+
+def enable_telegram_polling(env: dict[str, str]) -> None:
+    telegram_setup_request(env, "deleteWebhook", {"drop_pending_updates": "false"})
+
+
+def telegram_setup_request(env: dict[str, str], method: str, payload: dict[str, str]) -> None:
+    token = env.get("TELEGRAM_BOT_TOKEN", "")
+    if not token:
+        raise TelegramSetupError("Telegram chưa có bot token.")
+    request = urllib.request.Request(
+        f"https://api.telegram.org/bot{token}/{method}",
+        data=urllib.parse.urlencode(payload).encode(), method="POST",
+    )
     try:
         with urllib.request.urlopen(request, timeout=15) as response:
             result = json.load(response)
+    except urllib.error.HTTPError as exc:
+        if exc.code in {401, 404}:
+            raise TelegramSetupError("Telegram từ chối token; hãy kiểm tra token của bot.") from None
+        raise TelegramSetupError(f"Telegram trả lỗi HTTP {exc.code}.") from None
     except (OSError, urllib.error.URLError, ValueError):
         # Never include the request URL/exception: it contains the bot token.
-        raise RuntimeError("Không đăng ký được Telegram webhook") from None
+        raise TelegramSetupError("Không kết nối được api.telegram.org; kiểm tra Internet hoặc proxy.") from None
     if not isinstance(result, dict) or not result.get("ok"):
-        raise RuntimeError("Telegram từ chối webhook")
+        raise TelegramSetupError("Telegram từ chối cấu hình nhận tin.")
 
 
 def launch_process(arguments: list[str], **kwargs) -> subprocess.Popen:
@@ -172,6 +203,15 @@ def stop_process(process: subprocess.Popen) -> None:
         process.stdout.close()
 
 
+def upgrade_ai_database() -> None:
+    print("Đang cập nhật bảng lịch sử té ngã...", flush=True)
+    try:
+        subprocess.run([str(PYTHON), "-m", "alembic", "upgrade", "head"], cwd=BACKEND_DIR,
+                       check=True, timeout=60)
+    except (subprocess.SubprocessError, OSError) as exc:
+        raise RuntimeError("Chưa cập nhật được lịch sử AI. Kiểm tra PostgreSQL và chạy lại HealthGuard.") from exc
+
+
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         reconfigure = getattr(stream, "reconfigure", None)
@@ -180,6 +220,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--local-only", action="store_true", help="Chạy web/API/worker; tắt Telegram cho lượt chạy này, không cần SSH/Internet.")
     parser.add_argument("--with-ai", action="store_true", help="Chạy thêm dịch vụ AI nội bộ ở cổng 8001.")
+    parser.add_argument("--telegram-polling", action="store_true", help="Nhận lệnh Telegram trực tiếp, không mở HTTPS tunnel.")
     options = parser.parse_args(argv)
 
     require_file(PYTHON, "Python virtual environment BE/.venv (cài backend trước)")
@@ -192,6 +233,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             require_file(AI_PYTHON, "môi trường AI/.venv (chạy AI/scripts/bootstrap.ps1 trước)")
             require_free_port(8001)
+            upgrade_ai_database()
         except RuntimeError as exc:
             print(f"Không bật được AI: {exc} Web và lịch thuốc vẫn chạy.", flush=True)
             ai_enabled = False
@@ -216,6 +258,7 @@ def main(argv: list[str] | None = None) -> int:
     tunnel: subprocess.Popen | None = None
     public_url: str | None = None
     ai: subprocess.Popen | None = None
+    telegram_poller: subprocess.Popen | None = None
     try:
         print("[1/4] Đang chạy backend...", flush=True)
         backend = launch_process([str(PYTHON), "-m", "uvicorn", "app.main:app", "--port", "8000"], cwd=BACKEND_DIR, env=child_env)
@@ -252,12 +295,14 @@ def main(argv: list[str] | None = None) -> int:
             print("[4/4] Chế độ local: Telegram đã tắt cho lượt chạy này.", flush=True)
         elif not configured:
             print("[4/4] Telegram chưa cấu hình đầy đủ; web/API/worker vẫn chạy.", flush=True)
+        elif options.telegram_polling:
+            print("[4/4] Đang bật nhận tin Telegram trực tiếp...", flush=True)
         else:
             print("[4/4] Đang tạo HTTPS tunnel và đăng ký Telegram webhook...", flush=True)
             try:
                 require_file(SSH, "OpenSSH")
                 tunnel = launch_process([
-                    str(SSH), "-o", "StrictHostKeyChecking=accept-new", "-o", "ServerAliveInterval=30",
+                    str(SSH), "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", "ServerAliveInterval=30",
                     "-o", "ConnectTimeout=10", "-o", "ExitOnForwardFailure=yes",
                     "-R", "80:127.0.0.1:8000", "nokey@localhost.run",
                 ], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
@@ -266,12 +311,25 @@ def main(argv: list[str] | None = None) -> int:
                 set_telegram_webhook(env_values, public_url)
                 if tunnel.poll() is not None:
                     raise RuntimeError("HTTPS tunnel đã dừng")
-            except (RuntimeError, OSError):
-                print("Telegram webhook chưa kết nối được. Web/API/worker vẫn chạy; kiểm tra mạng/SSH và khởi động lại nếu cần liên kết Telegram.", flush=True)
+            except (RuntimeError, OSError) as exc:
+                reason = str(exc) if isinstance(exc, TelegramSetupError) else "Không khởi động được tunnel/webhook."
+                print(f"Telegram webhook chưa kết nối được: {reason} Web/API/worker vẫn chạy.", flush=True)
                 if tunnel is not None:
                     stop_process(tunnel)
                     started.remove(tunnel)
                 tunnel, public_url = None, None
+        if configured and not options.local_only and not public_url:
+            print("Đang kết nối Telegram trực tiếp (không cần tunnel)...", flush=True)
+            try:
+                enable_telegram_polling(env_values)
+                telegram_poller = launch_process(
+                    [str(PYTHON), "-m", "app.telegram_polling"], cwd=BACKEND_DIR, env=child_env,
+                )
+                started.append(telegram_poller)
+                print("Đã bật nhận tin Telegram trực tiếp. Mở liên kết được tạo trên web để liên kết tài khoản.", flush=True)
+            except (RuntimeError, OSError) as polling_error:
+                reason = str(polling_error) if isinstance(polling_error, TelegramSetupError) else "Không khởi động được tiến trình nhận tin."
+                print(f"Telegram chưa nhận được tin: {reason}", flush=True)
 
         require_running(core)
         print("\nHealthGuard đã sẵn sàng:")
@@ -279,10 +337,13 @@ def main(argv: list[str] | None = None) -> int:
         print("  API docs: http://localhost:8000/docs")
         if ai is not None and ai.poll() is None:
             print(f"  Mã bật camera (chỉ chia sẻ cho người được phép): {child_env['FALLGUARD_CAMERA_CODE']}")
-        print(f"  Telegram webhook: {public_url}" if public_url else "  Telegram webhook: chưa bật")
+        print(f"  Telegram webhook: {public_url}" if public_url else "  Telegram: nhận tin trực tiếp, không cần webhook" if telegram_poller else "  Telegram webhook: chưa bật")
         print("Giữ cửa sổ này mở. Nhấn Ctrl+C để tắt các tiến trình đã mở.", flush=True)
         while True:
             require_running(core)
+            if telegram_poller is not None and telegram_poller.poll() is not None:
+                print("Tiến trình nhận tin Telegram đã dừng. Web/API/worker vẫn chạy; xem lỗi phía trên rồi khởi động lại.", flush=True)
+                telegram_poller = None
             if ai is not None and ai.poll() is not None:
                 print("FallGuard đã dừng. Web và lịch thuốc vẫn chạy; xem lỗi AI phía trên.", flush=True)
                 ai = None

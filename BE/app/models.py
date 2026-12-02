@@ -15,6 +15,7 @@ from sqlalchemy import (
     Index,
     Integer,
     JSON,
+    LargeBinary,
     Numeric,
     String,
     Text,
@@ -411,6 +412,10 @@ class FallAlert(Base):
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     elder_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("elder_profiles.id", ondelete="CASCADE"), index=True)
     source: Mapped[str] = mapped_column(String(10))
+    outcome: Mapped[str] = mapped_column(String(12), server_default="confirmed")
+    camera_name: Mapped[str | None] = mapped_column(String(80))
+    clip_ms: Mapped[int | None] = mapped_column(Integer)
+    snapshot: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
     telegram_status: Mapped[str] = mapped_column(String(24), default="pending")
     sent: Mapped[int] = mapped_column(Integer, default=0)
     failed: Mapped[int] = mapped_column(Integer, default=0)
