@@ -3,11 +3,24 @@ import { test } from "node:test";
 import { loadTs } from "./load-ts.mjs";
 
 // Execute the actual TS helper, with type-only imports removed; no extra runner.
-const { createReviewMedication, duplicateReviewSchedule, endDateForDuration, reviewFieldHint, validateReviewMedication, scheduleFromReview } = loadTs("lib/prescription-review.ts");
+const { createReviewMedication, duplicateReviewSchedule, endDateForDuration, missingPeriodTimes, reviewFieldHint, validateReviewMedication, scheduleFromReview } = loadTs("lib/prescription-review.ts");
 
 function source(values = {}) {
   return { medication_name: "Fictional medicine A", instructions: "Demo only", source_text: "Demo", dose_amount: null, dose_unit: null, administrations: [], days_of_week: null, duration_days: null, confidence: 95, field_reviews: [], ...values };
 }
+
+test("shared period times only target eligible blank slots; withheld units stay blank", () => {
+  const row = (id, values = {}) => createReviewMedication(source({ dose_unit: "viên", administrations: [
+    { label: "Sáng", dose_amount: 1, dose_unit: null, time_of_day: null },
+    { label: "Chiều", dose_amount: 1, dose_unit: "gói", time_of_day: "15:00" },
+  ], ...values }), id);
+  const first = row("a");
+  assert.equal(first.administrations[0].doseUnit, "");
+  const targets = missingPeriodTimes([first, row("b"), { ...row("c"), included: false },
+    row("d", { instructions: "Uong khi can" }), row("e", { field_reviews: [{ field: "time_of_day", confidence: 55, reason: "OCR" }] })]);
+  assert.deepEqual([...targets.keys()], ["Sáng"]);
+  assert.deepEqual([...targets.get("Sáng")], ["a-0", "b-0"]);
+});
 
 test("preserve unequal per-use doses; never guess exact clock or days", () => {
   const row = createReviewMedication(source({ administrations: [

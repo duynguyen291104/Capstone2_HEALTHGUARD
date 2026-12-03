@@ -218,6 +218,7 @@ class InferencePipeline:
         target_fps: float | None = 20.0,
         crop_right_half: bool = False,
         frame_transform: Callable[[np.ndarray], np.ndarray] | None = None,
+        on_prediction: Callable[[np.ndarray, FrameInference], None] | None = None,
         max_duration_seconds: float | None = 300.0,
         max_frames: int | None = None,
         reset: bool = True,
@@ -346,6 +347,8 @@ class InferencePipeline:
                 if frame_result.prediction is not None:
                     prediction_count += 1
                     timeline.append(frame_result.to_dict())
+                    if on_prediction is not None:
+                        on_prediction(processed_frame, frame_result)
                 if frame_result.event is not None and frame_result.event.event_id is not None:
                     events_by_id[frame_result.event.event_id] = event_to_dict(frame_result.event)
                 if writer is not None:
@@ -464,6 +467,8 @@ class InferencePipeline:
         self,
         frame_bgr: np.ndarray,
         result: FrameInference | None = None,
+        *,
+        draw_status: bool = True,
     ) -> np.ndarray:
         import cv2
 
@@ -494,6 +499,8 @@ class InferencePipeline:
                 )
                 cv2.circle(canvas, point, 3, (255, 255, 255), -1, cv2.LINE_AA)
 
+        if not draw_status:
+            return canvas
         prediction = (
             result.prediction
             if result is not None and result.prediction is not None
