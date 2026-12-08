@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import or_, select
@@ -14,8 +14,8 @@ from app.config import get_settings
 from app.models import (
     AuditLog,
     CareGroupMember,
-    CaregiverAssignment,
     DoseOccurrence,
+    DoseResponse,
     DoseStatus,
     ElderProfile,
     GroupRole,
@@ -34,23 +34,41 @@ def as_utc(value: datetime) -> datetime:
     return value.astimezone(UTC)
 
 
-async def ensure_occurrences(db: AsyncSession, now: datetime | None = None) -> int:
+async def ensure_occurrences(
+    db: AsyncSession,
+    now: datetime | None = None,
+    *,
+    group_id: uuid.UUID | None = None,
+    target_date: date | None = None,
+) -> int:
     now = as_utc(now or datetime.now(UTC))
-    horizon = now + timedelta(hours=get_settings().occurrence_horizon_hours)
+    settings = get_settings()
+    if target_date is not None:
+        timezone = ZoneInfo(settings.default_timezone)
+        # Past dates are history, not a request to invent missed doses.
+        if target_date < now.astimezone(timezone).date():
+            return 0
+        window_start = datetime.combine(target_date, time.min, timezone).astimezone(UTC)
+        window_end = datetime.combine(target_date + timedelta(days=1), time.min, timezone).astimezone(UTC)
+    else:
+        window_start = now - timedelta(hours=24)
+        window_end = now + timedelta(hours=settings.occurrence_horizon_hours)
+    statement = (
+        select(MedicationSchedule)
+        .options(selectinload(MedicationSchedule.medication).selectinload(Medication.elder))
+        .join(Medication, Medication.id == MedicationSchedule.medication_id)
+        .join(ElderProfile, ElderProfile.id == Medication.elder_id)
+        .where(
+            MedicationSchedule.is_active.is_(True),
+            Medication.is_active.is_(True),
+            ElderProfile.is_active.is_(True),
+        )
+    )
+    if group_id is not None:
+        statement = statement.where(ElderProfile.group_id == group_id)
     schedules = (
         await db.scalars(
-            select(MedicationSchedule)
-            .options(
-                selectinload(MedicationSchedule.medication).selectinload(Medication.elder)
-            )
-            .join(Medication, Medication.id == MedicationSchedule.medication_id)
-            .join(ElderProfile, ElderProfile.id == Medication.elder_id)
-            .where(
-                MedicationSchedule.is_active.is_(True),
-                Medication.is_active.is_(True),
-                ElderProfile.is_active.is_(True),
-            )
-            .with_for_update(of=MedicationSchedule, skip_locked=True)
+            statement.with_for_update(of=MedicationSchedule, skip_locked=target_date is None)
         )
     ).all()
     # Updated versions become effective only after their edit boundary. The
@@ -66,8 +84,8 @@ async def ensure_occurrences(db: AsyncSession, now: datetime | None = None) -> i
     values: list[dict] = []
     for schedule in schedules:
         timezone = ZoneInfo(schedule.timezone)
-        first_day = (now - timedelta(hours=24)).astimezone(timezone).date()
-        last_day = horizon.astimezone(timezone).date()
+        first_day = window_start.astimezone(timezone).date()
+        last_day = window_end.astimezone(timezone).date()
         cursor = first_day
         while cursor <= last_day:
             medication = schedule.medication
@@ -80,7 +98,8 @@ async def ensure_occurrences(db: AsyncSession, now: datetime | None = None) -> i
                 scheduled_for = local_time.astimezone(UTC)
                 effective_from = effective_times.get(str(schedule.id))
                 if (
-                    now - timedelta(hours=24) <= scheduled_for <= horizon
+                    window_start <= scheduled_for <= window_end
+                    and (target_date is None or scheduled_for < window_end)
                     and (effective_from is None or scheduled_for >= effective_from)
                 ):
                     values.append(
@@ -106,9 +125,6 @@ async def ensure_occurrences(db: AsyncSession, now: datetime | None = None) -> i
     return max(result.rowcount or 0, 0)
 
 
-async def reminder_recipients(db: AsyncSession, schedule: MedicationSchedule) -> list[uuid.UUID]:
-    # Telegram goes to the same group owner as fall alerts; caregiver actions remain on the web.
-    return await owner_recipients(db, schedule.medication.elder.group_id)
 
 
 async def owner_recipients(db: AsyncSession, group_id: uuid.UUID) -> list[uuid.UUID]:
@@ -214,7 +230,7 @@ async def process_due_occurrences(
         )
         ordinal = max(occurrence.reminder_count + 1, applicable_ordinal)
         ordinal = min(ordinal, len(offsets))
-        recipients = await reminder_recipients(db, schedule)
+        recipients = await owner_recipients(db, schedule.medication.elder.group_id)
         await enqueue_attempts(
             db,
             occurrence.id,
@@ -249,6 +265,19 @@ def notification_text(attempt: NotificationAttempt) -> tuple[str, str]:
     if "." in amount:
         amount = amount.rstrip("0").rstrip(".")
     dose = f"{amount} {medication.dose_unit}"
+    if attempt.kind == NotificationKind.DOSE_CONFIRMED:
+        response = occurrence.response
+        responder = response.responded_by
+        who = responder.full_name if responder else "Người chăm sóc"
+        confirmed_time = as_utc(response.administered_at or response.responded_at).astimezone(ZoneInfo(schedule.timezone))
+        return (
+            "HealthGuard • ĐÃ CHO UỐNG\n"
+            f"Người được chăm sóc: {elder.full_name}\n"
+            f"Thuốc: {medication.name} – {dose}\n"
+            f"Người xác nhận: {who}\n"
+            f"Thời điểm đã cho uống: {confirmed_time:%H:%M %d/%m/%Y}",
+            "Xem kết quả",
+        )
     if attempt.kind == NotificationKind.REMINDER:
         text = (
             "HealthGuard nhắc lịch thuốc\n"
@@ -282,6 +311,9 @@ async def dispatch_notifications(
                 .selectinload(DoseOccurrence.schedule)
                 .selectinload(MedicationSchedule.medication)
                 .selectinload(Medication.elder),
+                selectinload(NotificationAttempt.occurrence)
+                .selectinload(DoseOccurrence.response)
+                .selectinload(DoseResponse.responded_by),
             )
             .where(
                 NotificationAttempt.delivered.is_(False),
@@ -299,12 +331,14 @@ async def dispatch_notifications(
     settings = get_settings()
     for attempt in attempts:
         occurrence = attempt.occurrence
-        expected_status = (
-            DoseStatus.DUE
-            if attempt.kind == NotificationKind.REMINDER
-            else DoseStatus.UNCONFIRMED
-        )
-        if occurrence.status != expected_status:
+        expected_status = {
+            NotificationKind.REMINDER: DoseStatus.DUE,
+            NotificationKind.ESCALATION: DoseStatus.UNCONFIRMED,
+            NotificationKind.DOSE_CONFIRMED: DoseStatus.ADMINISTERED,
+        }[attempt.kind]
+        if occurrence.status != expected_status or (
+            attempt.kind == NotificationKind.DOSE_CONFIRMED and occurrence.response is None
+        ):
             attempt.delivery_attempt_count = 3
             attempt.next_attempt_at = None
             attempt.error = "Notification no longer applies to this dose"
@@ -323,15 +357,13 @@ async def dispatch_notifications(
             attempt.next_attempt_at = None
             attempt.error = "Medication schedule is inactive"
             continue
-        eligible_recipients = (
-            await reminder_recipients(db, schedule)
-            if attempt.kind == NotificationKind.REMINDER
-            else await owner_recipients(db, schedule.medication.elder.group_id)
-        )
+        # Recheck at dispatch so pending reminders created under the old
+        # caregiver routing policy cannot be sent after this change.
+        eligible_recipients = await owner_recipients(db, schedule.medication.elder.group_id)
         if attempt.recipient_user_id not in eligible_recipients:
             attempt.delivery_attempt_count = 3
             attempt.next_attempt_at = None
-            attempt.error = "Recipient no longer has access"
+            attempt.error = "Telegram notifications are only sent to current household owners"
             continue
 
         text, label = notification_text(attempt)
@@ -348,6 +380,12 @@ async def dispatch_notifications(
             action_url=url,
             action_label=label,
         )
+        if not result.attempted:
+            # Local-only runs and an unlinked account are not provider failures.
+            # Keep the retry budget for actual requests once Telegram is ready.
+            attempt.error = result.error
+            attempt.next_attempt_at = now + timedelta(minutes=5)
+            continue
         attempt.delivery_attempt_count += 1
         attempt.delivered = result.delivered
         attempt.provider_message_id = result.message_id

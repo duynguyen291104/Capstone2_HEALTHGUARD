@@ -17,6 +17,7 @@ class TelegramResult:
     delivered: bool
     message_id: str | None = None
     error: str | None = None
+    attempted: bool = True
 
 
 def is_public_action_url(value: str) -> bool:
@@ -59,9 +60,9 @@ class TelegramClient:
         reply_markup: dict | None = None,
     ) -> TelegramResult:
         if not self.settings.telegram_bot_token:
-            return TelegramResult(False, error="TELEGRAM_BOT_TOKEN is not configured")
+            return TelegramResult(False, error="TELEGRAM_BOT_TOKEN is not configured", attempted=False)
         if not chat_id:
-            return TelegramResult(False, error="Recipient has not linked Telegram")
+            return TelegramResult(False, error="Recipient has not linked Telegram", attempted=False)
         payload: dict = {"chat_id": chat_id, "text": text}
         if reply_markup:
             payload["reply_markup"] = reply_markup
@@ -93,7 +94,7 @@ class TelegramClient:
 
         token = self.settings.telegram_bot_token
         if not token or not chat_id:
-            return TelegramResult(False, error="Telegram bot or linked recipient is unavailable")
+            return TelegramResult(False, error="Telegram bot or linked recipient is unavailable", attempted=False)
         payload = {"chat_id": chat_id, "caption": text[:1024]}
         if reply_markup:
             payload["reply_markup"] = json.dumps(reply_markup)

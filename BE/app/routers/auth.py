@@ -51,12 +51,18 @@ def normalize_email(email: str) -> str:
 
 
 def user_out(user: User) -> UserOut:
+    settings = get_settings()
     return UserOut(
         id=user.id,
         email=user.email,
         full_name=user.full_name,
         phone=user.phone,
         telegram_linked=bool(user.telegram_chat_id),
+        telegram_delivery_configured=bool(settings.telegram_bot_token),
+        telegram_link_configured=bool(
+            settings.telegram_bot_token
+            and settings.telegram_bot_username
+        ),
     )
 
 

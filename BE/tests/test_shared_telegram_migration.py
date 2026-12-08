@@ -4,6 +4,7 @@ from contextlib import redirect_stdout
 import io
 from pathlib import Path
 import sqlite3
+import pytest
 
 from alembic import command
 from alembic.config import Config
@@ -17,13 +18,18 @@ def config():
     return cfg
 
 
-def test_migration_upgrades_existing_data_without_destructive_recreation(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "starting", ["e6f162c4c514", "20261127_fall_evidence", "20261208_shared_telegram"]
+)
+def test_migration_upgrades_existing_data_without_destructive_recreation(
+    tmp_path, monkeypatch, starting
+):
     database = tmp_path / "migration-only.sqlite3"
     monkeypatch.setattr(
         get_settings(), "database_url", f"sqlite+aiosqlite:///{database.as_posix()}"
     )
     cfg = config()
-    command.upgrade(cfg, "e6f162c4c514")
+    command.upgrade(cfg, starting)
     with sqlite3.connect(database) as db:
         db.execute(
             "INSERT INTO users(id,email,full_name,password_hash,is_active) VALUES (?,?,?,?,?)",
@@ -34,9 +40,10 @@ def test_migration_upgrades_existing_data_without_destructive_recreation(tmp_pat
     with sqlite3.connect(database) as db:
         assert db.execute("SELECT email FROM users").fetchone()[0] == "existing@example.com"
         assert db.execute("SELECT COUNT(*) FROM fallguard_deliveries").fetchone()[0] == 0
+        assert "join_code_hash" in {row[1] for row in db.execute("PRAGMA table_info(care_groups)")}
         assert (
             db.execute("SELECT version_num FROM alembic_version").fetchone()[0]
-            == "20261208_shared_telegram"
+            == "20261209_unify_care_telegram"
         )
 
 

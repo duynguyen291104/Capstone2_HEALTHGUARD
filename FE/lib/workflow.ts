@@ -53,6 +53,19 @@ export type ScheduleValues = {
   startDate: string; endDate: string; instructions: string;
 };
 
+export function firstScheduleDate(startDate: string, days: number[], endDate = ""): string | null {
+  if (!isCalendarDate(startDate) || (endDate && (!isCalendarDate(endDate) || endDate < startDate))) return null;
+  const cursor = new Date(`${startDate}T00:00:00Z`);
+  for (let offset = 0; offset < 7; offset += 1) {
+    const date = cursor.toISOString().slice(0, 10);
+    if (endDate && date > endDate) return null;
+    // JavaScript starts on Sunday; the API uses Monday=0, Sunday=6.
+    if (days.includes((cursor.getUTCDay() + 6) % 7)) return date;
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  return null;
+}
+
 export function validateScheduleValues(values: ScheduleValues): string | null {
   if (!values.name.trim() || values.name.trim().length > 200) return "Tên thuốc cần từ 1 đến 200 ký tự.";
   const amount = Number(values.amount);
@@ -62,6 +75,7 @@ export function validateScheduleValues(values: ScheduleValues): string | null {
   if (!values.days.length || values.days.some(day => !Number.isInteger(day) || day < 0 || day > 6)) return "Hãy chọn ít nhất một ngày dùng trong tuần.";
   if (!isCalendarDate(values.startDate)) return "Hãy chọn ngày bắt đầu hợp lệ.";
   if (values.endDate && (!isCalendarDate(values.endDate) || values.endDate < values.startDate)) return "Ngày kết thúc phải hợp lệ và không trước ngày bắt đầu.";
+  if (!firstScheduleDate(values.startDate, values.days, values.endDate)) return "Khoảng ngày đã chọn không có ngày uống nào trong tuần. Hãy kiểm tra lại ngày uống và ngày kết thúc.";
   if (values.instructions.length > 3000) return "Hướng dẫn tối đa 3.000 ký tự.";
   return null;
 }

@@ -11,6 +11,7 @@ import {
   Settings,
   UserRoundCog,
   UsersRound,
+  Activity,
   X,
 } from "lucide-react";
 import Link from "next/link";
@@ -20,12 +21,14 @@ import { authApi, getErrorMessage } from "@/lib/api";
 import { useAuth } from "@/components/auth-provider";
 import { Brand } from "@/components/brand";
 import { ErrorNotice } from "@/components/ui";
+import { AI_SECTIONS } from "@/lib/ai-navigation";
 
 const navItems = [
   { href: "/hom-nay", label: "Hôm nay", icon: ClipboardCheck },
   { href: "/nguoi-duoc-cham-soc", label: "Người được chăm sóc", shortLabel: "Hồ sơ", icon: UsersRound },
   { href: "/nguoi-cham-soc", label: "Người chăm sóc", shortLabel: "Chăm sóc", icon: UserRoundCog, ownerOnly: true },
   { href: "/lich-thuoc", label: "Thuốc & lịch uống", shortLabel: "Lịch thuốc", icon: Pill },
+  { href: "/giam-sat-te-nga", label: "Giám sát té ngã", shortLabel: "Giám sát", icon: Activity, ownerOnly: true },
   { href: "/thong-bao", label: "Kết nối thông báo", shortLabel: "Thông báo", icon: BellRing },
 ];
 
@@ -36,6 +39,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(() => pathname.startsWith("/giam-sat-te-nga"));
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState("");
   const sidebarRef = useRef<HTMLElement>(null);
@@ -160,6 +164,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {visibleNav.map((item) => {
             const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
             const Icon = item.icon;
+            if (item.href === "/giam-sat-te-nga") return (
+              <div key={item.href} className="ai-navigation">
+                <button type="button" className={active ? "nav-link nav-link--active" : "nav-link"} aria-expanded={aiOpen} aria-controls="ai-navigation-items" onClick={() => setAiOpen((value) => !value)}>
+                  <Icon size={20} aria-hidden="true" /><span>{item.label}</span><ChevronDown size={16} aria-hidden="true" />
+                </button>
+                <div id="ai-navigation-items" className="ai-navigation__items" hidden={!aiOpen}>
+                  {AI_SECTIONS.map((section) => <Link key={section.href} href={section.href} className={pathname === section.href ? "nav-link nav-link--active" : "nav-link"} aria-current={pathname === section.href ? "page" : undefined} onClick={() => setMobileOpen(false)}>{section.label}</Link>)}
+                </div>
+              </div>
+            );
             return (
               <Link
                 key={item.href}
@@ -237,7 +251,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
           const Icon = item.icon;
           return (
-            <Link key={item.href} href={item.href} className={active ? "bottom-nav__link bottom-nav__link--active" : "bottom-nav__link"}>
+            <Link key={item.href} href={item.href} aria-current={active ? "page" : undefined} className={active ? "bottom-nav__link bottom-nav__link--active" : "bottom-nav__link"}>
               <Icon size={19} aria-hidden="true" />
               <span>{item.shortLabel ?? item.label}</span>
             </Link>

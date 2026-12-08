@@ -66,7 +66,7 @@ git branch --show-current
 
 Nhánh phải là `confit-telegram`. Launcher thực hiện:
 
-- `alembic upgrade head`: thêm bảng hàng đợi `fallguard_deliveries`, không xoá dữ liệu chăm sóc cũ.
+- `alembic upgrade head`: bổ sung mã phòng, cấu trúc chăm sóc và hàng đợi `fallguard_deliveries` còn thiếu; hợp nhất hai lịch sử migration, không xoá dữ liệu chăm sóc cũ.
 - API `8000`, worker, AI `8010`, frontend `3000`, một Telegram receiver.
 - Worker kiểm tra hàng đợi khoảng 5 giây/lượt trong chế độ tích hợp.
 - Tắt polling/token/chat ID Telegram độc lập của AI trong môi trường tiến trình con.
@@ -77,13 +77,17 @@ Mở **http://localhost:3000**. Không mở AI trực tiếp để bắt đầu 
 1. Đăng nhập tài khoản OWNER; tạo nhóm và hồ sơ nếu chưa có.
 2. Vào **Kết nối thông báo** → **Tạo liên kết Telegram** → mở Telegram và nhấn **Start**.
 3. Quay lại web → **Kiểm tra lại trạng thái**; phải thấy đã liên kết.
-4. Trong **Mở AI theo hồ sơ chăm sóc**, chọn đúng hồ sơ → **Tạo liên kết AI** → **Mở FallGuard AI**.
+4. Vào **Giám sát té ngã** → **Tổng quan**, **Hỏi FallGuard**, **Phân tích** hoặc **Thiết bị tại nhà**; chọn đúng hồ sơ và nhấn **Mở**.
 5. Dashboard AI hiển thị tên hồ sơ đã gắn. Chọn camera/video và thao tác như giao diện AI hiện tại.
 6. Tạo lịch thuốc cho cùng hồ sơ để thử lời nhắc. Chủ nhóm nhận cả nhắc thuốc và cảnh báo ngã trong cùng cuộc trò chuyện với bot.
 
 Dashboard AI giữ giao diện và luồng phân tích cũ. Phân tích video ghi sẵn vẫn là cảnh báo từ video;
 không diễn giải đó là một sự cố trực tiếp mới tại nhà.
 Nút gọi video chỉ xuất hiện khi cấu hình cuộc gọi và địa chỉ HTTPS công khai hợp lệ của AI như hướng dẫn AI trước đây.
+Các trang và API AI yêu cầu phiên đăng nhập OWNER của HealthGuard cùng hồ sơ đã chọn.
+CAREGIVER không thấy menu AI và bị từ chối khi mở URL trực tiếp. Dùng cùng hostname
+`localhost` cho web, backend và AI trên trình duyệt để cookie đăng nhập được gửi đúng.
+Liên kết cuộc gọi mở trên điện thoại/trình duyệt khác cũng cần đăng nhập OWNER và mở hồ sơ tại đó trước.
 
 Không cần mở thêm terminal chạy worker hoặc AI khi đã dùng launcher. Cổng bị chiếm sẽ được báo;
 launcher không tự tắt chương trình lạ để giải phóng cổng.
@@ -134,7 +138,8 @@ Kết quả kiểm thử tự động không thay thế bước kiểm tra Teleg
 - **409 Conflict**: còn webhook/poller khác dùng cùng bot. Dừng tất cả phiên cũ trên máy khác nếu có,
   rồi chỉ chạy một launcher. Receiver không tự xoá pending updates và không chạy vòng lặp giành bot.
 - **Sai username/token**: sửa đúng cặp trong `BE/.env`, không sửa chat ID bằng tay.
-- **AI chưa chọn hồ sơ**: mở lại AI từ **Kết nối thông báo**, không dùng một tab standalone cũ.
+- **AI chưa chọn hồ sơ**: mở lại AI từ **Giám sát té ngã**, chọn hồ sơ rồi nhấn **Mở**.
+- **401/403 trên AI**: đăng nhập OWNER ở `http://localhost:3000`; dùng `localhost`, tránh trộn với `127.0.0.1`. CAREGIVER bị chặn theo thiết kế.
 - **Không cập nhật được database**: kiểm tra PostgreSQL đang chạy và `DATABASE_URL`. Migration không tự tạo service PostgreSQL.
 - **Thiếu dependency AI**: sync môi trường AI như mục 2; cần mạng cho những gói chưa có trong cache.
 - **Đã liên kết nhưng bot không gửi**: kiểm tra bot có bị chặn không, OWNER/hồ sơ còn hoạt động không,
@@ -147,7 +152,7 @@ Không sửa token, chat ID hay JWT secret vào mã nguồn để khắc phục 
 
 | Kiểm tra | Kết quả và giới hạn |
 |---|---|
-| Toàn bộ backend | 113 passed, 1 skipped; dữ liệu SQLite riêng và Telegram giả |
+| Toàn bộ backend sau ghép chăm sóc | 150 passed, 1 skipped; dữ liệu SQLite riêng và Telegram giả |
 | Migration | Chạy upgrade từ schema cũ, chạy lại head, giữ nguyên tài khoản mẫu; sinh SQL PostgreSQL offline thành công |
 | 8 ca AI tích hợp mới | Các assertion đạt: context, video, live, callback, escalation/recovery, retry và không lộ grant |
 | Tách riêng 5 ca AI gateway không dùng event loop | 5 passed, exit code 0 |
@@ -155,7 +160,8 @@ Không sửa token, chat ID hay JWT secret vào mã nguồn để khắc phục 
 | Đối chiếu mã AI chưa sửa | Cùng nhóm 75 ca trên mã gốc cũng báo passed rồi gặp cùng lỗi Windows lúc thoát; không coi đây là kiểm chứng kết thúc tiến trình sạch |
 | Toàn bộ AI | 320 passed, 57 skipped, 1 failed: thiếu driver `psycopg`; các ca PostgreSQL bị skip vì thiếu `pgserver` |
 | Model thật với video URFD mẫu | Chạy CPU thành công, 100 frame, 6 predictions, 1 `CONFIRMED_FALL`; xuất MP4/JSON vào thư mục tạm, exit code 0; không gửi Telegram |
-| Frontend | 21 tests passed; lint, typecheck và production build thành công |
+| Frontend sau ghép chăm sóc | 25 tests passed; lint, typecheck và production build thành công |
+| Cổng OWNER với ứng dụng AI thật | Khởi tạo model thật, không fallback; cả bốn trang trả HTML thành công; runtime SQLite tạm và backend xác thực giả, không gửi Telegram |
 | Telegram thật / toàn bộ stack với PostgreSQL đang chạy | Chưa xác nhận trực tiếp trong phiên này do giới hạn kết nối của môi trường chạy lệnh |
 
 Môi trường kiểm thử của phiên làm việc bị kẹt ở TCP self-pipe của `asyncio` Windows.

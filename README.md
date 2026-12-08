@@ -7,13 +7,15 @@
 ```
 
 Mở `http://localhost:3000`, đăng nhập **chủ nhóm** → **Kết nối thông báo**.
-Liên kết Telegram một lần, chọn hồ sơ người cao tuổi → **Tạo liên kết AI** → **Mở FallGuard AI**.
+Liên kết Telegram một lần. Sau đó vào **Giám sát té ngã**, chọn một trong bốn mục,
+chọn hồ sơ người cao tuổi và nhấn **Mở**.
 Cả lời nhắc thuốc và cảnh báo AI dùng **một bot**, gửi về Telegram đã liên kết của chủ nhóm đó.
 AI chạy ở `http://localhost:8010`; backend ở `8000`; frontend ở `3000`.
 Launcher tự cập nhật migration, chạy một receiver cho cả `/start` và nút phản hồi AI;
 không cần tunnel và không cần chạy thêm `fallguard telegram discover` hoặc một AI polling khác.
 
 Xem [hướng dẫn tích hợp Telegram, cấu hình và kiểm tra](docs/TELEGRAM_INTEGRATION.md).
+Xem [phạm vi ghép hai nhánh và kiểm tra quyền](docs/CONFIT_TELEGRAM_CARE_MERGE.md).
 
 Các mục bên dưới mô tả phần chăm sóc/nhắc thuốc gốc và cách chạy riêng khi phát triển.
 

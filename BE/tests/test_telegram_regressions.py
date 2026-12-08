@@ -98,7 +98,11 @@ async def test_webhook_only_links_private_chat_and_latest_unused_code(client, db
     revoked = await client.post(url, headers=headers, json=message(first_code))
     assert revoked.json()["message"] == "expired code"
     empty = await client.post(url, headers=headers, json=message(""))
-    assert empty.status_code == 200 and empty.json()["message"] == "invalid code"
+    assert empty.status_code == 200 and empty.json()["message"] == "link code required"
+    assert sent[-1]["chat_id"] == "12345"
+    async with db_factory() as db:
+        user = await db.get(User, uuid.UUID(owner.json()["user"]["id"]))
+        assert user.telegram_chat_id is None
     linked = await client.post(url, headers=headers, json=message(second_code))
     assert linked.json()["message"] == "linked"
     repeated = await client.post(url, headers=headers, json=message(second_code))

@@ -254,6 +254,10 @@ def test_integrated_launcher_owns_one_bot_receiver_and_separate_ai_port(monkeypa
     assert len(launched) == 5 and migrations == [True] and receivers == [True]
     assert launcher.SSH not in checked
     ai_env = environments[2]
+    assert "healthguard_ai_gateway:create_app" in launched[2][0]
+    assert "--factory" in launched[2][0]
+    assert str(launcher.ROOT) in ai_env["PYTHONPATH"].split(os.pathsep)
+    assert ai_env["HEALTHGUARD_AUTH_COOKIE"] == "healthguard_access_token"
     assert ai_env["HEALTHGUARD_INTEGRATED"] == "1"
     assert ai_env["HEALTHGUARD_SERVICE_KEY"] == env["FALLGUARD_SERVICE_KEY"]
     assert ai_env["FALLGUARD_TELEGRAM_POLLING"] == "false"

@@ -4,7 +4,7 @@
   --line: #dfe7e3;
   --surface: #ffffff;
   --surface-soft: #f5f8f6;
-  --canvas: #f5f6f7;
+  --canvas: #f2f7f5;
   --brand: #176b5b;
   --brand-dark: #105246;
   --brand-soft: #e3f2ed;
@@ -15,11 +15,11 @@
   --danger: #b64040;
   --danger-soft: #fff0f0;
   --success: #25724c;
-  --shadow-sm: none;
+  --shadow-sm: 0 2px 8px rgba(23, 60, 48, .055);
   --shadow-lg: 0 4px 16px rgba(0, 0, 0, .12);
   --radius-sm: 5px;
   --radius: 7px;
-  --radius-lg: 8px;
+  --radius-lg: 13px;
 }
 
 * { box-sizing: border-box; }
@@ -387,7 +387,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .notification-connect-card__content > p { margin-bottom: 19px; color: var(--muted); line-height: 1.7; }
 .notification-connect-card__actions { margin-top: 20px; display: flex; flex-wrap: wrap; gap: 10px; }
 .telegram-link-result { margin-top: 18px; padding: 14px; border: 1px solid #cce4d7; border-radius: 6px; display: flex; align-items: center; justify-content: space-between; gap: 15px; background: #edf8f2; }
-.telegram-link-result > div { display: flex; flex-direction: column; gap: 3px; }
+.telegram-link-result > div { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 8px; }
 .telegram-link-result strong { color: var(--success); font-size: 14px; }
 .telegram-link-result span { color: var(--muted); font-size: 12px; }
 
@@ -471,6 +471,29 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
 
+/* Shared visual accents */
+.brand__mark { border-radius: 9px; background: var(--brand-soft); }
+.sidebar { background: #fcfefd; overflow-y: auto; }
+.group-pill { background: var(--brand-soft); border-color: #d6ebe3; }
+.topbar { box-shadow: var(--shadow-sm); }
+.auth-layout { background: #eaf4ef; }
+.auth-card { border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }
+.page-header h1 { font-weight: 700; letter-spacing: -.025em; }
+.landing { background: var(--canvas); }
+.landing-nav, .landing-content, .landing-footer { max-width: 1100px; }
+.landing-intro { padding: clamp(24px, 6vw, 66px); border: 1px solid #d1e9df; border-radius: 20px; background: #e0f2eb; }
+.landing-tag { display: inline-block; margin-bottom: 16px; padding: 4px 10px; border-radius: 20px; color: var(--brand-dark); background: white; font-weight: 700; font-size: 12px; }
+.landing-intro h1 { max-width: 670px; margin-bottom: 13px; font-size: clamp(29px, 5vw, 52px); line-height: 1.13; letter-spacing: -.035em; }
+.landing-intro p { max-width: 540px; margin-bottom: 24px; color: #3d6155; font-size: 16px; }
+.landing-features { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 15px; margin-top: 20px; }
+.landing-features article, .fall-card { padding: 20px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-sm); min-width: 0; }
+.landing-features h2, .fall-card h2 { margin: 0 0 4px; font-size: 17px; }
+.landing-features p, .fall-card__heading p { color: var(--muted); margin: 0; }
+.landing-features .feature-icon { margin-bottom: 12px; }
+.feature-icon { display: grid; place-items: center; width: 43px; height: 43px; flex: 0 0 auto; border-radius: 11px; color: var(--brand-dark); background: var(--brand-soft); }
+.feature-icon--blue { color: #2d5479; background: #e7f1fc; }
+.feature-icon--peach { color: #87482c; background: #fff0e7; }
+
 .onboarding-page { min-height: 100vh; padding: 32px; display: flex; flex-direction: column; align-items: center; gap: 54px; background: var(--canvas); }
 .onboarding-page > .brand { align-self: flex-start; }
 .onboarding-card { width: min(100%, 560px); }
@@ -479,3 +502,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media (max-width: 600px) {
   .onboarding-page { padding: 24px 18px; gap: 38px; }
 }
+
+/* Owner portal: the existing FallGuard application is embedded without rewriting its pages. */
+.ai-navigation > button { width: 100%; border: 0; text-align: left; font: inherit; cursor: pointer; }
+.ai-navigation__items:not([hidden]) { display: grid; gap: 4px; margin: 4px 0 8px 30px; }
+.ai-navigation__items .nav-link { font-size: 13px; padding: 10px 14px; }
+.ai-portal-controls { display: flex; align-items: end; flex-wrap: wrap; gap: 16px; padding: 18px; margin-bottom: 18px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
+.ai-portal-controls .field { min-width: min(340px, 100%); flex: 1; }
+.ai-portal-controls > p { width: 100%; margin: 0; }
+.ai-portal-frame { width: 100%; min-height: 850px; height: 85vh; border: 1px solid var(--line); border-radius: var(--radius-lg); background: white; }
+.ai-portal-empty { padding: 48px 24px; border: 1px dashed var(--line); border-radius: var(--radius-lg); color: var(--muted); text-align: center; }
+@media (max-width: 600px) { .ai-portal-frame { min-height: 650px; } }

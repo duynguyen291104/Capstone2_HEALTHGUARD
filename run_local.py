@@ -178,7 +178,9 @@ def integrated_environments(values, child_env):
                 if name.startswith("FALLGUARD_") and value is not None and name not in os.environ:
                     ai_env[name] = value
     ai_env.update({"HEALTHGUARD_INTEGRATED": "1", "HEALTHGUARD_API_URL": "http://127.0.0.1:8000",
-                   "HEALTHGUARD_SERVICE_KEY": key, "PYTHONPATH": str(AI_DIR / "src"),
+                   "HEALTHGUARD_SERVICE_KEY": key, "PYTHONPATH": os.pathsep.join((str(ROOT), str(AI_DIR / "src"))),
+                   "HEALTHGUARD_AUTH_COOKIE": values.get("COOKIE_NAME", "healthguard_access_token"),
+                   "FALLGUARD_CONFIG": ai_env.get("FALLGUARD_CONFIG") or "configs/risk_v1.yaml",
                    "FALLGUARD_TELEGRAM_ENABLED": "false", "FALLGUARD_TELEGRAM_POLLING": "false",
                    "FALLGUARD_TELEGRAM_BOT_TOKEN": "", "FALLGUARD_TELEGRAM_CHAT_ID": "",
                    "FALLGUARD_TELEGRAM_CHAT_IDS": "", "FALLGUARD_TELEGRAM_ESCALATION_CHAT_IDS": "",
@@ -288,8 +290,8 @@ def main(argv: list[str] | None = None) -> int:
         core.append(("Worker nhắc thuốc", worker))
         if options.with_ai:
             print("Đang chạy FallGuard AI (chung bot HealthGuard)...", flush=True)
-            ai = launch_process([str(AI_PYTHON), "-m", "fallguard.cli", "serve", "--host", "127.0.0.1",
-                "--port", "8010", "--config", ai_env.get("FALLGUARD_CONFIG") or "configs/risk_v1.yaml"], cwd=AI_DIR, env=ai_env)
+            ai = launch_process([str(AI_PYTHON), "-m", "uvicorn", "healthguard_ai_gateway:create_app", "--factory", "--host", "127.0.0.1",
+                "--port", "8010"], cwd=AI_DIR, env=ai_env)
             started.append(ai)
             core.append(("FallGuard AI", ai))
             wait_for_http("http://127.0.0.1:8010/health", "FallGuard AI", core, timeout_seconds=150)
@@ -341,7 +343,7 @@ def main(argv: list[str] | None = None) -> int:
         print("  Website: http://localhost:3000")
         print("  API docs: http://localhost:8000/docs")
         if options.with_ai:
-            print("  AI: chọn hồ sơ tại Website > Kết nối thông báo > Mở AI")
+            print("  AI: chủ nhóm chọn hồ sơ tại Website > Giám sát té ngã")
         print("  Telegram: polling chung đã sẵn sàng" if polling and configured and not options.local_only else (f"  Telegram webhook: {public_url}" if public_url else "  Telegram webhook: chưa bật"))
         print("Giữ cửa sổ này mở. Nhấn Ctrl+C để tắt các tiến trình đã mở.", flush=True)
         while True:

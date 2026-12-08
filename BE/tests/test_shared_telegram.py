@@ -2,6 +2,7 @@
 
 import base64
 import uuid
+from urllib.parse import parse_qs, urlparse
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -27,7 +28,7 @@ async def link_for(client, elder, headers):
     response = await client.post(f"/api/v1/elders/{elder}/fallguard-link", headers=headers)
     assert response.status_code == 200, response.text
     assert response.headers["cache-control"] == "no-store"
-    return response.json()["url"].split("#healthguard=")[1]
+    return parse_qs(urlparse(response.json()["url"]).fragment)["healthguard"][0]
 
 
 async def queue(client, token, event="FALL-ISOLATED", stage="initial", **extra):
@@ -117,7 +118,7 @@ async def test_two_owner_contexts_remain_distinct_and_foreign_profile_is_rejecte
     owner_b = response.json()["user"]["id"]
     group = await client.post("/api/v1/care-groups", json={"name": "Group B"})
     headers_b = {"X-Care-Group-ID": group.json()["id"]}
-    elder_b = await client.post("/api/v1/elders", headers=headers_b, json={"full_name": "Elder B"})
+    elder_b = await client.post("/api/v1/elders", headers=headers_b, json={"full_name": "Elder B", "emergency_contact_name": "Test contact", "emergency_contact_phone": "0900000000"})
     token_b = await link_for(client, elder_b.json()["id"], headers_b)
     denied = await client.post(
         f"/api/v1/elders/{schedule['elder_id']}/fallguard-link", headers=headers_b

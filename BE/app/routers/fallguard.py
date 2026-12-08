@@ -2,7 +2,8 @@ import base64
 import secrets
 import uuid
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Literal
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Header, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -33,7 +34,8 @@ def require_service_key(
 
 @router.post("/elders/{elder_id}/fallguard-link")
 async def create_link(
-    elder_id: uuid.UUID, context: OwnerCtx, user: CurrentUser, db: DbSession, response: Response
+    elder_id: uuid.UUID, context: OwnerCtx, user: CurrentUser, db: DbSession, response: Response,
+    section: Literal["/", "/ask", "/analytics", "/home"] = "/",
 ):
     elder = await db.scalar(
         select(ElderProfile).where(
@@ -46,7 +48,8 @@ async def create_link(
         raise not_found("Hồ sơ người cao tuổi")
     token = issue_context(user.id, context.group_id, elder.id)
     response.headers["Cache-Control"] = "no-store"
-    return {"url": f"{get_settings().fallguard_browser_url.rstrip('/')}/#healthguard={token}"}
+    fragment = urlencode({"healthguard": token, "section": section})
+    return {"url": f"{get_settings().fallguard_browser_url.rstrip('/')}/healthguard-entry#{fragment}"}
 
 
 class ContextRequest(BaseModel):
@@ -61,6 +64,8 @@ async def check_context(body: ContextRequest, db: DbSession):
     return {
         "elder_id": str(elder.id),
         "elder_name": elder.full_name,
+        "owner_user_id": str(owner.id),
+        "group_id": str(elder.group_id),
         "authorized": body.chat_id is None
         or (bool(owner.telegram_chat_id) and owner.telegram_chat_id == body.chat_id),
     }

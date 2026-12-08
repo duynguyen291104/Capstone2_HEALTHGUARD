@@ -12,6 +12,8 @@ export type CurrentUser = {
   email: string;
   phone?: string | null;
   telegram_linked?: boolean;
+  telegram_delivery_configured?: boolean;
+  telegram_link_configured?: boolean;
   groups: Membership[];
   current_group: Membership | null;
 };
