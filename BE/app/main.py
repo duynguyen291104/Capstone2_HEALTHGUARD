@@ -11,6 +11,7 @@ from app.routers import (
     care_groups,
     doses,
     elders,
+    fallguard,
     integrations,
     invitations,
     medication_schedules,
@@ -53,6 +54,7 @@ app.include_router(elders.router, prefix=api_prefix)
 app.include_router(medication_schedules.router, prefix=api_prefix)
 app.include_router(doses.router, prefix=api_prefix)
 app.include_router(integrations.router, prefix=api_prefix)
+app.include_router(fallguard.router, prefix=api_prefix)
 app.include_router(prescription_ocr.router, prefix=api_prefix)
 
 

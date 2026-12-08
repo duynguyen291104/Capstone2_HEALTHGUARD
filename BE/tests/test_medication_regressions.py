@@ -157,7 +157,7 @@ async def test_outbox_drops_old_reminder_retries_then_sends_only_current(client,
         assert await scheduler.dispatch_notifications(db, now + timedelta(minutes=1)) == 0
 
 
-async def test_outbox_checks_removed_recipient_and_falls_back_to_owner(client, db_factory, monkeypatch):
+async def test_owner_notifications_do_not_depend_on_caregiver_membership(client, db_factory, monkeypatch):
     headers, schedule, owner_id = await setup_schedule(client, days=[0])
     sent = []
     async def fake_send(**kwargs):
@@ -166,6 +166,7 @@ async def test_outbox_checks_removed_recipient_and_falls_back_to_owner(client, d
     monkeypatch.setattr(scheduler.telegram_client, "send_message", fake_send)
     async with db_factory() as db:
         caregiver = User(email="removed-caregiver@example.com", full_name="Removed helper", password_hash="unused-test-only", telegram_chat_id="456789")
+        (await db.get(User, uuid.UUID(owner_id))).telegram_chat_id = "123456"
         db.add(caregiver)
         await db.flush()
         db.add(CareGroupMember(group_id=uuid.UUID(headers["X-Care-Group-ID"]), user_id=caregiver.id, role=GroupRole.CAREGIVER))
@@ -178,11 +179,11 @@ async def test_outbox_checks_removed_recipient_and_falls_back_to_owner(client, d
     assert removed.status_code == 204
     async with db_factory() as db:
         await scheduler.dispatch_notifications(db, datetime(2026, 10, 5, 1, 2, tzinfo=UTC))
-        assert not sent
+        assert len(sent) == 1 and sent[0]["chat_id"] == "123456"
         await scheduler.process_due_occurrences(db, datetime(2026, 10, 5, 1, 16, tzinfo=UTC))
         await scheduler.dispatch_notifications(db, datetime(2026, 10, 5, 1, 16, tzinfo=UTC))
-        assert len(sent) == 1
-        assert sent[0]["chat_id"] is None  # Owner is fallback; production records unlinked delivery failure.
+        assert len(sent) == 2
+        assert all(row["chat_id"] == "123456" for row in sent)
 
 
 async def test_outbox_failure_retries_at_most_three_times(client, db_factory, monkeypatch):

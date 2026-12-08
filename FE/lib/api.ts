@@ -174,6 +174,10 @@ export const eldersApi = {
     request<Elder>(`/elders/${id}`, { method: "PATCH", body }),
 };
 
+export const fallguardApi = {
+  createLink: (elderId: string) => request<{ url: string }>(`/elders/${elderId}/fallguard-link`, { method: "POST" }),
+};
+
 export const careApi = {
   createGroup: (name: string) =>
     request<{ id: string; name: string; role: "OWNER" }>("/care-groups", {

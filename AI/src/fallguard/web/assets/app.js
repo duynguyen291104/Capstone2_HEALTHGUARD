@@ -34,6 +34,9 @@ function showToast(message) {
 }
 
 async function api(path, options = {}) {
+  const headers = new Headers(options.headers);
+  if (window.healthguardContext) headers.set("X-HealthGuard-Context", window.healthguardContext);
+  options = { ...options, headers };
   const response = await fetch(path, options);
   let body;
   try { body = await response.json(); } catch { body = {}; }

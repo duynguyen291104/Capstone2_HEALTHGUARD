@@ -1,10 +1,15 @@
 from dataclasses import dataclass
 from ipaddress import ip_address
 from urllib.parse import urlparse
+import logging
 
 import httpx
 
 from app.config import get_settings
+
+# httpx INFO logging includes bot-token URLs. Never emit those request lines.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 
 @dataclass
@@ -51,12 +56,15 @@ class TelegramClient:
         text: str,
         action_url: str | None = None,
         action_label: str = "Mở HealthGuard",
+        reply_markup: dict | None = None,
     ) -> TelegramResult:
         if not self.settings.telegram_bot_token:
             return TelegramResult(False, error="TELEGRAM_BOT_TOKEN is not configured")
         if not chat_id:
             return TelegramResult(False, error="Recipient has not linked Telegram")
         payload: dict = {"chat_id": chat_id, "text": text}
+        if reply_markup:
+            payload["reply_markup"] = reply_markup
         if action_url and is_public_action_url(action_url):
             payload["reply_markup"] = {
                 "inline_keyboard": [[{"text": action_label, "url": action_url}]]
@@ -79,6 +87,38 @@ class TelegramClient:
             # httpx exception strings can include the entire bot-token URL.
             # Never store those strings in notification history or logs.
             return TelegramResult(False, error=f"Telegram request failed ({type(exc).__name__})")
+
+    async def send_photo(self, *, chat_id: str | None, text: str, photo: bytes, reply_markup: dict | None = None) -> TelegramResult:
+        import json
+
+        token = self.settings.telegram_bot_token
+        if not token or not chat_id:
+            return TelegramResult(False, error="Telegram bot or linked recipient is unavailable")
+        payload = {"chat_id": chat_id, "caption": text[:1024]}
+        if reply_markup:
+            payload["reply_markup"] = json.dumps(reply_markup)
+        try:
+            async with httpx.AsyncClient(timeout=15) as client:
+                response = await client.post(
+                    f"https://api.telegram.org/bot{token}/sendPhoto",
+                    data=payload, files={"photo": ("fall-event.jpg", photo, "image/jpeg")},
+                )
+            data = response.json()
+            if response.is_success and isinstance(data, dict) and data.get("ok"):
+                return TelegramResult(True, message_id=str(data["result"]["message_id"]))
+            return TelegramResult(False, error="Telegram rejected the fall photo")
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+            return TelegramResult(False, error=f"Telegram request failed ({type(exc).__name__})")
+
+    async def answer_callback(self, callback_id: str, text: str) -> None:
+        token = self.settings.telegram_bot_token
+        if not token:
+            return
+        try:
+            async with httpx.AsyncClient(timeout=10) as client:
+                await client.post(f"https://api.telegram.org/bot{token}/answerCallbackQuery", json={"callback_query_id": callback_id, "text": text[:200]})
+        except httpx.HTTPError:
+            pass
 
 
 telegram_client = TelegramClient()

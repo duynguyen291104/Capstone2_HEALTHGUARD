@@ -24,6 +24,7 @@ from fallguard.inference.pipeline import (
 from fallguard.inference.state_machine import FallStateMachine
 from fallguard.live.hub import EventHub
 from fallguard.live.sources import FrameSource, ResolvedSource, open_source
+from fallguard.notifications.healthguard import attach_context
 
 LOGGER = logging.getLogger(__name__)
 
@@ -91,6 +92,7 @@ class LiveMonitor:
         crop_right_half: bool = False,
         loop: bool = False,
         realtime: bool = True,
+        notification_context: str | None = None,
     ) -> dict[str, Any]:
         with self._lock:
             if self.running:
@@ -114,7 +116,7 @@ class LiveMonitor:
             self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="fg-alert")
             self._thread = threading.Thread(
                 target=self._run,
-                args=(capture, source, camera_id, person_id, crop_right_half, loop, realtime),
+                args=(capture, source, camera_id, person_id, crop_right_half, loop, realtime, notification_context),
                 name="fg-live-monitor",
                 daemon=True,
             )
@@ -153,6 +155,7 @@ class LiveMonitor:
         crop_right_half: bool,
         loop: bool,
         realtime: bool,
+        notification_context: str | None = None,
     ) -> None:
         import cv2
 
@@ -219,7 +222,7 @@ class LiveMonitor:
                 sampled += 1
                 canvas = pipeline.annotate_frame(frame, result)
                 status = self._status_message(result, pipeline, camera_id, person_id, sampled)
-                self._handle_events(result, canvas, camera_id, person_id, source, handled, telemetry)
+                self._handle_events(result, canvas, camera_id, person_id, source, handled, telemetry, notification_context)
                 self._record_telemetry(status, telemetry)
                 self.hub.publish(status)
                 now = time.perf_counter()
@@ -313,6 +316,7 @@ class LiveMonitor:
         source: ResolvedSource,
         handled: set[str],
         telemetry: _Telemetry,
+        notification_context: str | None = None,
     ) -> None:
         event = result.event
         if event is None or event.event_id is None or result.prediction is None:
@@ -320,6 +324,7 @@ class LiveMonitor:
         if not event.metadata.get("state_changed"):
             return
         record = event_to_dict(event)
+        attach_context(record, notification_context)
         record.update(
             {
                 "camera_id": camera_id,

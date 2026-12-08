@@ -6,7 +6,7 @@ import asyncio
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Response, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
@@ -51,8 +51,17 @@ def register_live_routes(
         }
 
     @application.post("/v1/live/start", tags=["live"])
-    def live_start(request: LiveStartRequest) -> dict[str, Any]:
+    def live_start(request: LiveStartRequest, http_request: Request) -> dict[str, Any]:
         require_live()
+        options = {}
+        if getattr(alerts.telegram, "centralized", False):
+            token = http_request.headers.get("X-HealthGuard-Context", "")
+            try:
+                context = alerts.telegram.validate_context(token)
+            except ValueError as error:
+                raise HTTPException(status_code=403, detail=str(error)) from None
+            request.person_id = context["elder_id"]
+            options["notification_context"] = token
         try:
             source = resolve_source(request.source, settings.live, base_dir=base_dir)
             return monitor.start(
@@ -62,6 +71,7 @@ def register_live_routes(
                 crop_right_half=request.urfd_preview,
                 loop=request.loop,
                 realtime=request.realtime,
+                **options,
             )
         except SourceNotAllowed as error:
             raise HTTPException(status_code=400, detail=str(error)) from error

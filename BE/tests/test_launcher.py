@@ -59,7 +59,8 @@ def fake_main(monkeypatch, env=None):
         launched.append((args, process, telegram_env))
         return process
     monkeypatch.setattr(launcher, "launch_process", launch)
-    monkeypatch.setattr(launcher, "wait_for_http", lambda url, label, processes: ready.append((url, label)))
+    monkeypatch.setattr(launcher, "wait_for_http", lambda url, label, processes, **kwargs: ready.append((url, label)))
+    monkeypatch.setattr(launcher, "upgrade_database", lambda child: None)
     monkeypatch.setattr(launcher, "stop_process", lambda process: stopped.append(process.pid))
     def interrupt(_):
         raise KeyboardInterrupt
@@ -235,3 +236,53 @@ def test_spawn_uses_new_process_group_for_managed_shutdown(monkeypatch):
     monkeypatch.setattr(launcher.subprocess, "Popen", lambda args, **kwargs: flags.append(kwargs.get("creationflags")))
     launcher.launch_process(["fictional-child.exe"])
     assert flags == [subprocess.CREATE_NEW_PROCESS_GROUP]
+
+
+def test_integrated_launcher_owns_one_bot_receiver_and_separate_ai_port(monkeypatch):
+    env = {"TELEGRAM_BOT_TOKEN": "fictional-token", "TELEGRAM_BOT_USERNAME": "fictional_bot",
+           "FALLGUARD_SERVICE_KEY": "fictional-shared-service-key-over-32-characters"}
+    launched, checked, stopped, ready = fake_main(monkeypatch, env=env)
+    migrations, receivers, environments = [], [], []
+    monkeypatch.setattr(launcher, "upgrade_database", lambda child: migrations.append(True))
+    monkeypatch.setattr(launcher, "wait_for_receiver", lambda path, core: receivers.append(True))
+    original = launcher.launch_process
+    def capture(args, **kwargs):
+        environments.append(kwargs.get("env", {}))
+        return original(args, **kwargs)
+    monkeypatch.setattr(launcher, "launch_process", capture)
+    assert launcher.main(["--with-ai", "--telegram-polling"]) == 0
+    assert len(launched) == 5 and migrations == [True] and receivers == [True]
+    assert launcher.SSH not in checked
+    ai_env = environments[2]
+    assert ai_env["HEALTHGUARD_INTEGRATED"] == "1"
+    assert ai_env["HEALTHGUARD_SERVICE_KEY"] == env["FALLGUARD_SERVICE_KEY"]
+    assert ai_env["FALLGUARD_TELEGRAM_POLLING"] == "false"
+    assert ai_env["FALLGUARD_TELEGRAM_BOT_TOKEN"] == ""
+    assert "TELEGRAM_BOT_TOKEN" not in ai_env and "JWT_SECRET" not in ai_env and "DATABASE_URL" not in ai_env
+    assert environments[0]["TELEGRAM_BOT_TOKEN"] == "fictional-token"
+    assert [label for _, label in ready] == ["Backend", "FallGuard AI", "Frontend"]
+    assert stopped == [104, 103, 102, 101, 100]
+
+
+def test_integrated_key_is_persistent_but_standalone_bot_variables_are_not_inherited(tmp_path, monkeypatch):
+    monkeypatch.setattr(launcher, "AI_DIR", tmp_path / "AI")
+    monkeypatch.setattr(launcher, "ROOT", tmp_path)
+    first = {"FALLGUARD_TELEGRAM_POLLING": "true", "FALLGUARD_TELEGRAM_CHAT_IDS": "wrong-chat"}
+    a = launcher.integrated_environments({}, first)
+    b = launcher.integrated_environments({}, {})
+    assert a["HEALTHGUARD_SERVICE_KEY"] == b["HEALTHGUARD_SERVICE_KEY"]
+    assert len(a["HEALTHGUARD_SERVICE_KEY"]) >= 32
+    assert a["FALLGUARD_TELEGRAM_CHAT_IDS"] == ""
+    assert a["FALLGUARD_TELEGRAM_POLLING"] == "false"
+
+
+def test_ai_readiness_refuses_dummy_fallback_instead_of_announcing_success(monkeypatch):
+    def response(body):
+        data = io.BytesIO(body)
+        data.status = 200
+        return data
+    monkeypatch.setattr(launcher.urllib.request, "urlopen", lambda *args, **kwargs: response(b'{"status":"ok","fallback_model":true}'))
+    with pytest.raises(RuntimeError, match="model"):
+        launcher.wait_for_http("http://unused/health", "FallGuard AI", [("AI", FakeProcess())])
+    monkeypatch.setattr(launcher.urllib.request, "urlopen", lambda *args, **kwargs: response(b'{"status":"ok","fallback_model":false}'))
+    launcher.wait_for_http("http://unused/health", "FallGuard AI", [("AI", FakeProcess())])

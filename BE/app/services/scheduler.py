@@ -106,66 +106,9 @@ async def ensure_occurrences(db: AsyncSession, now: datetime | None = None) -> i
     return max(result.rowcount or 0, 0)
 
 
-async def reminder_recipients(
-    db: AsyncSession, schedule: MedicationSchedule
-) -> list[uuid.UUID]:
-    elder = schedule.medication.elder
-    if schedule.assigned_caregiver_user_id:
-        assigned = await db.scalar(
-            select(CaregiverAssignment.caregiver_user_id)
-            .join(
-                CareGroupMember,
-                CareGroupMember.user_id == CaregiverAssignment.caregiver_user_id,
-            )
-            .join(User, User.id == CaregiverAssignment.caregiver_user_id)
-            .where(
-                CaregiverAssignment.elder_id == elder.id,
-                CaregiverAssignment.caregiver_user_id == schedule.assigned_caregiver_user_id,
-                CaregiverAssignment.can_view_medications.is_(True),
-                CaregiverAssignment.can_confirm_doses.is_(True),
-                CareGroupMember.group_id == elder.group_id,
-                CareGroupMember.role == GroupRole.CAREGIVER,
-                User.is_active.is_(True),
-                User.telegram_chat_id.is_not(None),
-            )
-        )
-        if assigned:
-            return [assigned]
-        return await owner_recipients(db, elder.group_id)
-    recipients = (
-        await db.scalars(
-            select(CaregiverAssignment.caregiver_user_id)
-            .join(
-                CareGroupMember,
-                CareGroupMember.user_id == CaregiverAssignment.caregiver_user_id,
-            )
-            .join(User, User.id == CaregiverAssignment.caregiver_user_id)
-            .where(
-                CaregiverAssignment.elder_id == elder.id,
-                CaregiverAssignment.can_view_medications.is_(True),
-                CaregiverAssignment.can_confirm_doses.is_(True),
-                CareGroupMember.group_id == elder.group_id,
-                CareGroupMember.role == GroupRole.CAREGIVER,
-                User.is_active.is_(True),
-                User.telegram_chat_id.is_not(None),
-            )
-        )
-    ).all()
-    if recipients:
-        return list(dict.fromkeys(recipients))
-    return list(
-        (
-            await db.scalars(
-                select(CareGroupMember.user_id)
-                .join(User, User.id == CareGroupMember.user_id)
-                .where(
-                    CareGroupMember.group_id == elder.group_id,
-                    CareGroupMember.role == GroupRole.OWNER,
-                    User.is_active.is_(True),
-                )
-            )
-        ).all()
-    )
+async def reminder_recipients(db: AsyncSession, schedule: MedicationSchedule) -> list[uuid.UUID]:
+    # Telegram goes to the same group owner as fall alerts; caregiver actions remain on the web.
+    return await owner_recipients(db, schedule.medication.elder.group_id)
 
 
 async def owner_recipients(db: AsyncSession, group_id: uuid.UUID) -> list[uuid.UUID]:

@@ -1,18 +1,46 @@
 "use client";
 
 import { BellRing, ExternalLink, RefreshCw, Send, ShieldCheck } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { Button, ErrorNotice, PageHeader, SuccessNotice } from "@/components/ui";
-import { authApi, getErrorMessage } from "@/lib/api";
-import type { TelegramLink } from "@/lib/types";
+import { authApi, eldersApi, fallguardApi, getErrorMessage } from "@/lib/api";
+import type { Elder, TelegramLink } from "@/lib/types";
 
 export function NotificationsPage() {
+  const { user } = useAuth();
+  return <NotificationsWorkspace key={`${user?.id}:${user?.current_group?.care_group_id}:${user?.current_group?.role}`} />;
+}
+
+function NotificationsWorkspace() {
   const { user, refresh } = useAuth();
   const [link, setLink] = useState<TelegramLink | null>(null);
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [elders, setElders] = useState<Elder[]>([]);
+  const [elderId, setElderId] = useState("");
+  const [aiLink, setAiLink] = useState("");
+  const [openingAi, setOpeningAi] = useState(false);
+  const groupId = user?.current_group?.care_group_id;
+  const isOwner = user?.current_group?.role === "OWNER";
+
+  useEffect(() => {
+    let active = true;
+    if (isOwner && groupId) {
+      eldersApi.list().then((items) => { if (active) setElders(items.filter((item) => item.is_active)); })
+        .catch((caught) => { if (active) setError(getErrorMessage(caught)); });
+    }
+    return () => { active = false; };
+  }, [groupId, isOwner]);
+
+  async function createAiLink() {
+    if (!elderId || openingAi) return;
+    setOpeningAi(true); setAiLink(""); setError("");
+    try { setAiLink((await fallguardApi.createLink(elderId)).url); }
+    catch (caught) { setError(getErrorMessage(caught)); }
+    finally { setOpeningAi(false); }
+  }
 
   async function createLink() {
     if (creating || checking) return;
@@ -44,9 +72,9 @@ export function NotificationsPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Kênh nhận nhắc thuốc"
+        eyebrow="Nhắc thuốc và cảnh báo té ngã"
         title="Kết nối thông báo"
-        description="Mỗi người liên kết tài khoản Telegram của chính mình để nhận đúng lời nhắc và cảnh báo được phân công."
+        description="Chủ nhóm liên kết Telegram một lần để nhận cả nhắc thuốc và cảnh báo té ngã trên cùng một bot."
       />
 
       {error ? <ErrorNotice message={error} /> : null}
@@ -59,7 +87,7 @@ export function NotificationsPage() {
         <div className="notification-connect-card__content">
           <h2>Telegram Bot</h2>
           <p>
-            HealthGuard sẽ gửi giờ uống thuốc, tên người được chăm sóc và nút mở web để xác nhận.
+            HealthGuard gửi lời nhắc thuốc và cảnh báo AI về Telegram đã liên kết của chủ nhóm.
             Mã liên kết chỉ dùng một lần và hết hạn sau 15 phút.
           </p>
           <div className="info-box">
@@ -91,6 +119,24 @@ export function NotificationsPage() {
           ) : null}
         </div>
       </section>
+      {isOwner ? (
+        <section className="notification-connect-card">
+          <div className="notification-connect-card__content">
+            <h2>Mở AI theo hồ sơ chăm sóc</h2>
+            <p>Chọn đúng người được theo dõi. Cảnh báo camera và video của phiên này sẽ gửi về chủ nhóm của hồ sơ đã chọn.</p>
+            <label htmlFor="fallguard-elder">Người được chăm sóc</label>
+            <select id="fallguard-elder" value={elderId} onChange={(event) => { setElderId(event.target.value); setAiLink(""); }} disabled={openingAi}>
+              <option value="">Chọn hồ sơ</option>
+              {elders.map((elder) => <option key={elder.id} value={elder.id}>{elder.full_name}</option>)}
+            </select>
+            <div className="notification-connect-card__actions">
+              <Button type="button" onClick={createAiLink} loading={openingAi} disabled={!elderId}>Tạo liên kết AI</Button>
+              {aiLink ? <a className="button button--primary" href={aiLink} target="_blank" rel="noreferrer">Mở FallGuard AI <ExternalLink size={17} aria-hidden="true" /></a> : null}
+            </div>
+            <p>Liên kết AI dành riêng cho hồ sơ này. Không chia sẻ liên kết. {user?.telegram_linked ? "Telegram đã liên kết." : "Hãy liên kết Telegram trước để nhận thông báo."}</p>
+          </div>
+        </section>
+      ) : null}
     </>
   );
 }

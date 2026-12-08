@@ -1,6 +1,23 @@
 # Capstone2 HEALTHGUARD
 
-Repository chung của nhóm HEALTHGUARD. Nhánh này triển khai module quản lý chăm sóc và nhắc uống thuốc cho người cao tuổi; thư mục `AI` dành cho phần phát hiện té ngã của thành viên khác.
+## Chạy chung nhắc thuốc, OCR và AI té ngã — nhánh `confit-telegram`
+
+```powershell
+.\run-healthguard.cmd --with-ai --telegram-polling
+```
+
+Mở `http://localhost:3000`, đăng nhập **chủ nhóm** → **Kết nối thông báo**.
+Liên kết Telegram một lần, chọn hồ sơ người cao tuổi → **Tạo liên kết AI** → **Mở FallGuard AI**.
+Cả lời nhắc thuốc và cảnh báo AI dùng **một bot**, gửi về Telegram đã liên kết của chủ nhóm đó.
+AI chạy ở `http://localhost:8010`; backend ở `8000`; frontend ở `3000`.
+Launcher tự cập nhật migration, chạy một receiver cho cả `/start` và nút phản hồi AI;
+không cần tunnel và không cần chạy thêm `fallguard telegram discover` hoặc một AI polling khác.
+
+Xem [hướng dẫn tích hợp Telegram, cấu hình và kiểm tra](docs/TELEGRAM_INTEGRATION.md).
+
+Các mục bên dưới mô tả phần chăm sóc/nhắc thuốc gốc và cách chạy riêng khi phát triển.
+
+Repository chung của nhóm HEALTHGUARD, gồm quản lý chăm sóc, nhắc uống thuốc, OCR đơn thuốc và FallGuard AI phát hiện té ngã. Nhánh `confit-telegram` tích hợp hai luồng thông báo trên cùng bot và tài khoản chủ nhóm.
 
 ## Phạm vi của module này
 
@@ -31,7 +48,7 @@ FE (Next.js) ──HTTP + HttpOnly cookie──> BE (FastAPI)
 |---|---|
 | `FE` | Web Next.js bằng tiếng Việt |
 | `BE` | API FastAPI, migration Alembic, worker và test |
-| `AI` | Phần AI té ngã của nhóm, nhánh này không sửa |
+| `AI` | FallGuard: phân tích camera/video, sự kiện, giao diện AI và adapter gửi cảnh báo qua backend |
 | `docs` | Phạm vi, hợp đồng API và tiêu chí nghiệm thu |
 
 ## Yêu cầu trên máy

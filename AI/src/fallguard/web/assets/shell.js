@@ -1,5 +1,13 @@
 /* Shared page shell: the same top bar, navigation, status pill and footer on every page. */
 (() => {
+  // Routing grants stay in the URL fragment/sessionStorage, never in HTTP URLs.
+  const grant = new URLSearchParams(location.hash.slice(1)).get("healthguard");
+  window.healthguardContext = grant || "";
+  try {
+    if (grant) sessionStorage.setItem("healthguard-context", grant);
+    window.healthguardContext = grant || sessionStorage.getItem("healthguard-context") || "";
+  } catch { /* The current launch link still works when browser storage is blocked. */ }
+  if (grant) history.replaceState(null, "", location.pathname + location.search);
   const NAV = [
     ["/", "Tổng quan"],
     ["/ask", "Hỏi FallGuard"],
@@ -26,6 +34,23 @@
       ${NAV.map(([href, label]) => `<a href="${href}"${isActive(href) ? ' aria-current="page"' : ""}>${label}</a>`).join("")}
     </nav>
     <div class="system-pill" id="systemStatus"><i></i><span>Đang kết nối</span></div>`;
+
+  fetch("/v1/integrations/healthguard/context", { headers: { "X-HealthGuard-Context": window.healthguardContext } })
+    .then(async (response) => {
+      const info = await response.json();
+      if (!response.ok || info.integrated) {
+        if (response.ok) {
+          const person = document.querySelector("#personId");
+          if (person) { person.value = info.elder_id; person.readOnly = true; }
+        }
+        const banner = document.createElement("p");
+        banner.className = "notice";
+        banner.textContent = response.ok
+          ? `HealthGuard — ${info.elder_name}. Cảnh báo gửi về Telegram đã liên kết của chủ nhóm.`
+          : "Chưa chọn hồ sơ nhận cảnh báo. Hãy mở AI từ trang Kết nối thông báo trong HealthGuard.";
+        top.insertAdjacentElement("afterend", banner);
+      }
+    }).catch(() => {});
 
   let foot = document.querySelector("footer");
   if (!foot) foot = document.body.appendChild(document.createElement("footer"));

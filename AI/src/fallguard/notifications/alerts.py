@@ -18,6 +18,7 @@ from typing import Any
 
 from fallguard.config import EscalationConfig
 from fallguard.notifications.escalation import EscalationAction, EscalationManager
+from fallguard.notifications.healthguard import public_event
 from fallguard.notifications.telegram import (
     alert_keyboard,
     format_escalation_message,
@@ -57,6 +58,8 @@ class AlertService:
         self._listeners.append(listener)
 
     def _emit(self, message: dict[str, Any]) -> None:
+        if isinstance(message.get("event"), dict):
+            message = {**message, "event": public_event(message["event"])}
         for listener in self._listeners:
             try:
                 listener(message)
@@ -79,6 +82,10 @@ class AlertService:
     def webhook_enabled(self) -> bool:
         return bool(getattr(self.webhook, "enabled", False))
 
+    def _telegram_for(self, event, stage="initial"):
+        bind = getattr(self.telegram, "for_event", None)
+        return bind(event, stage) if bind else self.telegram
+
     # -- first alert ------------------------------------------------------------
     def notify_confirmed(
         self,
@@ -100,7 +107,7 @@ class AlertService:
             if keyboard is not None:
                 # Only offered when escalation or calls are on, so plain notifiers keep working.
                 options["reply_markup"] = keyboard
-            self.telegram.notify(event, **options)
+            self._telegram_for(event).notify(event, **options)
         self._emit({"type": "alert", "event": event})
 
     # -- escalation -------------------------------------------------------------
@@ -121,7 +128,7 @@ class AlertService:
                 elapsed_seconds=action.elapsed_seconds,
                 target=action.target,
             )
-            self.telegram.send_text(
+            self._telegram_for(event, f"escalation:{action.step}").send_text(
                 text,
                 chat_ids=self.telegram.recipients(action.target),
                 reply_markup=self._keyboard(action.event_id),
@@ -195,7 +202,7 @@ class AlertService:
         recipients: list[str] = []
         for target in sorted(audience):
             recipients.extend(self.telegram.recipients(target))
-        self.telegram.send_text(
+        self._telegram_for(self.store.get_event(event_id) or {}, f"resolution:{status}").send_text(
             format_resolution_message(event_id, status, by=by),
             chat_ids=tuple(dict.fromkeys(recipients)),
         )
@@ -207,7 +214,7 @@ class AlertService:
         if not self.telegram_enabled:
             return
         reason = "không trả lời" if status == "MISSED" else "đã từ chối cuộc gọi"
-        self.telegram.send_text(
+        self._telegram_for(self.store.get_event(event_id) or {}, f"call:{status}").send_text(
             f"📵 Thiết bị tại nhà {reason}.\n\nMã sự kiện: {event_id}\n"
             "Cảnh báo vẫn chưa được xác nhận — hãy liên hệ hoặc kiểm tra trực tiếp.",
             reply_markup=self._keyboard(event_id),
@@ -227,11 +234,13 @@ class AlertService:
         parsed = parse_callback_data(str(callback.get("data") or ""))
         if parsed is None:
             return False
-        if not chat_id or chat_id not in self.telegram.all_chat_ids:
+        resolution, event_id = parsed
+        authorize = getattr(self.telegram, "is_authorized", None)
+        allowed = authorize(self.store.get_event(event_id) or {}, chat_id) if authorize else chat_id in self.telegram.all_chat_ids
+        if not chat_id or not allowed:
             LOGGER.warning("Ignoring Telegram button press from an unauthorised chat")
             self.telegram.answer_callback_query(callback_id, "Không có quyền xử lý cảnh báo này.")
             return False
-        resolution, event_id = parsed
         sender = callback.get("from")
         by = None
         if isinstance(sender, Mapping):

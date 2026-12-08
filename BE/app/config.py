@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     telegram_bot_token: str | None = None
     telegram_bot_username: str | None = None
     telegram_webhook_secret: str | None = None
+    fallguard_service_key: str | None = None
+    fallguard_base_url: str = "http://127.0.0.1:8010"
+    fallguard_browser_url: str = "http://localhost:8010"
     tesseract_cmd: str | None = None
     tesseract_data_dir: str | None = None
     ocr_timeout_seconds: int = Field(default=30, ge=5, le=120)

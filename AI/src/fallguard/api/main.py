@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import inspect
+import json
 import logging
 import os
 import re
+import secrets
 import threading
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
@@ -14,7 +16,7 @@ from uuid import uuid4
 import numpy as np
 from fastapi import BackgroundTasks, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
@@ -52,6 +54,7 @@ from fallguard.notifications import (
     TelegramCallbackPoller,
     TelegramNotifier,
 )
+from fallguard.notifications.healthguard import HealthGuardNotifier, attach_context, public_event
 
 ALLOWED_VIDEO_SUFFIXES = {".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v"}
 LOGGER = logging.getLogger(__name__)
@@ -115,7 +118,12 @@ def create_app(
         os.getenv("FALLGUARD_WEBHOOK_URL") or os.getenv("FALLGUARD_ALERT_WEBHOOK"),
         secret=os.getenv("FALLGUARD_WEBHOOK_SECRET"),
     )
-    selected_telegram = telegram if telegram is not None else TelegramNotifier.from_env()
+    integrated = os.getenv("HEALTHGUARD_INTEGRATED") == "1"
+    selected_telegram = telegram if telegram is not None else (
+        HealthGuardNotifier(os.getenv("HEALTHGUARD_API_URL", "http://127.0.0.1:8000"),
+            os.getenv("HEALTHGUARD_SERVICE_KEY", ""), runtime / "healthguard-outbox.sqlite3")
+        if integrated else TelegramNotifier.from_env()
+    )
     selected_video_processor = video_processor or _DefaultVideoProcessor(
         settings,
         selected_classifier,
@@ -185,6 +193,8 @@ def create_app(
         if restored:
             LOGGER.info("Resumed escalation tracking for %d unacknowledged alert(s)", restored)
         runners: list[PeriodicRunner] = []
+        if getattr(selected_telegram, "centralized", False):
+            runners.append(PeriodicRunner("fg-healthguard-outbox", 1.0, selected_telegram.flush))
         if settings.calls.enabled:
             runners.append(PeriodicRunner("fg-call-expiry", 1.0, call_manager.expire))
         if settings.escalation.enabled:
@@ -195,7 +205,7 @@ def create_app(
                     escalation_tick,
                 )
             )
-            if selected_telegram.enabled and _environment_flag("FALLGUARD_TELEGRAM_POLLING"):
+            if selected_telegram.enabled and not getattr(selected_telegram, "centralized", False) and _environment_flag("FALLGUARD_TELEGRAM_POLLING"):
                 poller = TelegramCallbackPoller(alerts, selected_telegram)
                 runners.append(PeriodicRunner("fg-telegram-poll", 2.0, poller.poll_once))
         for runner in runners:
@@ -227,6 +237,27 @@ def create_app(
     application.state.call_manager = call_manager
     application.state.call_rooms = call_rooms
 
+    def care_context(request: Request):
+        if not getattr(selected_telegram, "centralized", False):
+            return None, None
+        token = request.headers.get("X-HealthGuard-Context", "")
+        try:
+            return token, selected_telegram.validate_context(token)
+        except ValueError as error:
+            raise HTTPException(status_code=403, detail=str(error)) from None
+
+    @application.get("/v1/integrations/healthguard/context", tags=["healthguard"])
+    def current_care_context(request: Request):
+        token, context = care_context(request)
+        return {"integrated": bool(token), **(context or {})}
+
+    @application.post("/v1/integrations/telegram/update", tags=["healthguard"])
+    def telegram_update(request: Request, update: dict[str, Any]):
+        expected = os.getenv("HEALTHGUARD_SERVICE_KEY", "")
+        if not integrated or not expected or not secrets.compare_digest(expected.encode("utf-8"), request.headers.get("X-HealthGuard-Service-Key", "").encode("utf-8")):
+            raise HTTPException(status_code=403, detail="Invalid service key")
+        return {"handled": alerts.handle_telegram_update(update)}
+
     if settings.api.cors_origins:
         application.add_middleware(
             CORSMiddleware,
@@ -248,6 +279,19 @@ def create_app(
         content_type = response.headers.get("content-type", "")
         if request.url.path.startswith("/static/") or content_type.startswith("text/html"):
             response.headers.setdefault("Cache-Control", "no-cache")
+        if getattr(selected_telegram, "centralized", False) and content_type.startswith("application/json"):
+            body = b"".join([chunk async for chunk in response.body_iterator])
+            if b'"healthguard_context"' in body:
+                def scrub(value):
+                    if isinstance(value, dict):
+                        return {key: scrub(item) for key, item in value.items() if key != "healthguard_context"}
+                    if isinstance(value, list):
+                        return [scrub(item) for item in value]
+                    return value
+                body = json.dumps(scrub(json.loads(body)), ensure_ascii=False).encode("utf-8")
+            headers = dict(response.headers)
+            headers.pop("content-length", None)
+            response = Response(body, status_code=response.status_code, headers=headers, background=response.background)
         return response
     application.mount("/artifacts", StaticFiles(directory=result_dir), name="artifacts")
 
@@ -303,7 +347,11 @@ def create_app(
     def predict_skeleton(
         request: SkeletonPredictRequest,
         background_tasks: BackgroundTasks,
+        http_request: Request,
     ) -> dict[str, Any]:
+        notification_context, verified_care = care_context(http_request)
+        if verified_care:
+            request.person_id = verified_care["elder_id"]
         pipeline = InferencePipeline(
             classifier=selected_classifier,
             pose_estimator=selected_pose,
@@ -331,6 +379,7 @@ def create_app(
                     "fall_probability": prediction.fall_probability,
                 }
             )
+            attach_context(record, notification_context)
             stored = selected_store.upsert_event(record)
             if event.metadata.get("just_confirmed") and (event.event_id not in notified_event_ids):
                 notified_event_ids.add(event.event_id)
@@ -412,6 +461,7 @@ def create_app(
     @application.post("/v1/predict/video", tags=["inference"])
     async def predict_video(
         background_tasks: BackgroundTasks,
+        http_request: Request,
         file: Annotated[UploadFile, File()],
         camera_id: str = Query(default="UPLOAD", min_length=1, max_length=128),
         person_id: str | None = Query(default=None, max_length=128),
@@ -420,6 +470,9 @@ def create_app(
             description="Crop the RGB right half from an official URFD preview video.",
         ),
     ) -> dict[str, Any]:
+        notification_context, verified_care = await run_in_threadpool(care_context, http_request)
+        if verified_care:
+            person_id = verified_care["elder_id"]
         suffix = Path(file.filename or "upload.mp4").suffix.lower()
         if suffix not in ALLOWED_VIDEO_SUFFIXES:
             raise HTTPException(
@@ -500,6 +553,7 @@ def create_app(
                     ),
                 }
             )
+            attach_context(record, notification_context)
             stored = selected_store.upsert_event(record)
             schedule_alert(
                 stored,
@@ -524,6 +578,7 @@ def create_app(
                     ),
                 }
             )
+            attach_context(record, notification_context)
             stored = selected_store.upsert_event(record)
             stored_events.append(stored)
             if record.get("state") == SystemState.CONFIRMED_FALL.value:
@@ -534,7 +589,7 @@ def create_app(
                 )
 
         _store_video_telemetry(selected_store, result_data, stored_events)
-        result_data["events"] = stored_events
+        result_data["events"] = [public_event(event) for event in stored_events]
         result_data["camera_id"] = camera_id
         result_data["person_id"] = person_id
         result_data["output_video_url"] = (
@@ -566,7 +621,7 @@ def create_app(
             "camera_id": camera_id,
         }
         return {
-            "items": selected_store.list_events(limit=limit, offset=offset, **filters),
+            "items": [public_event(event) for event in selected_store.list_events(limit=limit, offset=offset, **filters)],
             "total": selected_store.count_events(**filters),
             "limit": limit,
             "offset": offset,
@@ -577,7 +632,7 @@ def create_app(
         event = selected_store.get_event(event_id)
         if event is None:
             raise HTTPException(status_code=404, detail="Event not found")
-        return event
+        return public_event(event)
 
     @application.post("/v1/events/{event_id}/feedback", tags=["events"])
     def add_feedback(event_id: str, feedback: FeedbackRequest) -> dict[str, Any]:
