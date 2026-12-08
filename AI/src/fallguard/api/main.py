@@ -5,19 +5,23 @@ import logging
 import os
 import re
 import threading
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any
 from uuid import uuid4
 
 import numpy as np
-from fastapi import BackgroundTasks, FastAPI, File, HTTPException, Query, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from fallguard import __version__
+from fallguard.api.calls import CallSecurity, register_call_routes
+from fallguard.api.insights import register_insight_routes
+from fallguard.api.live import register_live_routes
 from fallguard.api.schemas import (
     EventListResponse,
     FeedbackRequest,
@@ -25,9 +29,10 @@ from fallguard.api.schemas import (
     SkeletonPredictRequest,
     SkeletonPredictResponse,
 )
-from fallguard.api.store import SQLiteEventStore
 from fallguard.api.webhook import WebhookNotifier
+from fallguard.calls import CallManager, CallRooms, TokenSigner
 from fallguard.config import AppConfig
+from fallguard.db import SqlStore, open_store
 from fallguard.domain import PoseFrame, SystemState
 from fallguard.inference import DummyClassifier, FallStateMachine, InferencePipeline
 from fallguard.inference.classifier import TemporalClassifier
@@ -39,7 +44,14 @@ from fallguard.inference.pipeline import (
     prediction_to_dict,
 )
 from fallguard.inference.pose import MediaPipePoseEstimator, NullPoseEstimator, PoseEstimator
-from fallguard.notifications import TelegramNotifier
+from fallguard.live import EventHub, LiveMonitor
+from fallguard.live.sources import open_source
+from fallguard.notifications import (
+    AlertService,
+    PeriodicRunner,
+    TelegramCallbackPoller,
+    TelegramNotifier,
+)
 
 ALLOWED_VIDEO_SUFFIXES = {".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v"}
 LOGGER = logging.getLogger(__name__)
@@ -66,6 +78,7 @@ class _DefaultVideoProcessor:
             state_machine=FallStateMachine(self.config.event_detection),
             window_size=self.config.data.window_size,
             stride=self.config.data.stride,
+            min_frames_for_prediction=self.config.event_detection.min_frames_for_prediction,
             window_adapter=self.window_adapter,
         )
         with self._lock:
@@ -77,11 +90,15 @@ def create_app(
     *,
     classifier: TemporalClassifier | None = None,
     pose_estimator: PoseEstimator | None = None,
-    store: SQLiteEventStore | None = None,
+    store: SqlStore | None = None,
     video_processor: Any | None = None,
     webhook: WebhookNotifier | None = None,
     telegram: TelegramNotifier | None = None,
     runtime_dir: str | Path | None = None,
+    live_pose_factory: Callable[[], PoseEstimator] | None = None,
+    live_source_opener: Callable[..., Any] | None = None,
+    base_dir: str | Path | None = None,
+    environ: Mapping[str, str] | None = None,
 ) -> FastAPI:
     settings = config or AppConfig()
     runtime = Path(runtime_dir) if runtime_dir is not None else Path(settings.paths.runtime_dir)
@@ -93,7 +110,7 @@ def create_app(
     selected_classifier = classifier or _default_classifier(settings)
     selected_pose = pose_estimator or _default_pose_estimator(settings)
     feature_adapter = _model_feature_adapter(settings, selected_classifier)
-    selected_store = store or SQLiteEventStore(runtime / "fallguard.db")
+    selected_store = store or open_store(runtime, environ)
     selected_webhook = webhook or WebhookNotifier(
         os.getenv("FALLGUARD_WEBHOOK_URL") or os.getenv("FALLGUARD_ALERT_WEBHOOK"),
         secret=os.getenv("FALLGUARD_WEBHOOK_SECRET"),
@@ -106,10 +123,95 @@ def create_app(
         feature_adapter,
     )
 
+    call_env = os.environ if environ is None else environ
+    call_security = CallSecurity.from_env(call_env)
+    call_manager = CallManager(
+        settings.calls,
+        TokenSigner(call_env.get("FALLGUARD_CALLS_SECRET")),
+        store=selected_store,
+    )
+    call_rooms = CallRooms()
+
+    def call_link(event_id: str) -> str | None:
+        # A Telegram URL button must be a public https address.
+        if not (settings.calls.enabled and (call_security.public_url or "").startswith("https://")):
+            return None
+        token = call_manager.start_token(event_id)
+        return f"{call_security.public_url}/call/start#e={event_id}&t={token}"
+
+    alerts = AlertService(
+        store=selected_store,
+        telegram=selected_telegram,
+        webhook=selected_webhook,
+        escalation=settings.escalation,
+        call_link=call_link,
+    )
+    hub = EventHub(settings.live.history_points)
+    alerts.add_listener(hub.publish)
+    if live_pose_factory is None:
+        live_pose_factory = (
+            (lambda: selected_pose)
+            if pose_estimator is not None
+            else (lambda: _default_pose_estimator(settings))
+        )
+    monitor = LiveMonitor(
+        config=settings,
+        classifier=selected_classifier,
+        pose_factory=live_pose_factory,
+        window_adapter=feature_adapter,
+        store=selected_store,
+        alerts=alerts,
+        hub=hub,
+        snapshot_dir=result_dir / "snapshots",
+        source_opener=live_source_opener or open_source,
+    )
+
+    escalation_visible = [False]
+
+    def escalation_tick() -> None:
+        alerts.tick()
+        active = alerts.manager.active()
+        if active or escalation_visible[0]:
+            hub.publish({"type": "escalations", "active": active})
+        escalation_visible[0] = bool(active)
+
+    @asynccontextmanager
+    async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
+        if settings.calls.enabled:
+            closed = call_manager.recover_stale()
+            if closed:
+                LOGGER.warning("Closed %d call(s) left open by a previous server run", closed)
+        restored = alerts.restore()
+        if restored:
+            LOGGER.info("Resumed escalation tracking for %d unacknowledged alert(s)", restored)
+        runners: list[PeriodicRunner] = []
+        if settings.calls.enabled:
+            runners.append(PeriodicRunner("fg-call-expiry", 1.0, call_manager.expire))
+        if settings.escalation.enabled:
+            runners.append(
+                PeriodicRunner(
+                    "fg-escalation",
+                    settings.escalation.poll_interval_seconds,
+                    escalation_tick,
+                )
+            )
+            if selected_telegram.enabled and _environment_flag("FALLGUARD_TELEGRAM_POLLING"):
+                poller = TelegramCallbackPoller(alerts, selected_telegram)
+                runners.append(PeriodicRunner("fg-telegram-poll", 2.0, poller.poll_once))
+        for runner in runners:
+            runner.start()
+        try:
+            yield
+        finally:
+            for runner in runners:
+                runner.stop()
+            monitor.stop()
+
     application = FastAPI(
         title=settings.project.name,
         version=__version__,
         description="Pose-sequence fall detection and post-fall verification API.",
+        lifespan=lifespan,
     )
     application.state.config = settings
     application.state.classifier = selected_classifier
@@ -119,6 +221,11 @@ def create_app(
     application.state.telegram = selected_telegram
     application.state.video_processor = selected_video_processor
     application.state.runtime_dir = runtime
+    application.state.alerts = alerts
+    application.state.live_monitor = monitor
+    application.state.event_hub = hub
+    application.state.call_manager = call_manager
+    application.state.call_rooms = call_rooms
 
     if settings.api.cors_origins:
         application.add_middleware(
@@ -132,6 +239,16 @@ def create_app(
     web_dir = Path(__file__).resolve().parents[1] / "web"
     asset_dir = web_dir / "assets"
     application.mount("/static", StaticFiles(directory=asset_dir), name="static")
+
+    @application.middleware("http")
+    async def revalidate_ui(request: Request, call_next: Any) -> Any:
+        """Always revalidate the UI (cheap 304 via ETag) so an upgrade never shows stale pages."""
+
+        response = await call_next(request)
+        content_type = response.headers.get("content-type", "")
+        if request.url.path.startswith("/static/") or content_type.startswith("text/html"):
+            response.headers.setdefault("Cache-Control", "no-cache")
+        return response
     application.mount("/artifacts", StaticFiles(directory=result_dir), name="artifacts")
 
     @application.get("/", include_in_schema=False)
@@ -148,6 +265,7 @@ def create_app(
             "model_ready": True,
             "fallback_model": bool(getattr(selected_classifier, "is_fallback", False)),
             "database": "ok" if database_ok else "unavailable",
+            "database_backend": getattr(selected_store, "dialect", None),
         }
 
     @application.get("/v1/model", tags=["system"])
@@ -216,14 +334,7 @@ def create_app(
             stored = selected_store.upsert_event(record)
             if event.metadata.get("just_confirmed") and (event.event_id not in notified_event_ids):
                 notified_event_ids.add(event.event_id)
-                if selected_webhook.enabled:
-                    background_tasks.add_task(selected_webhook.notify, stored)
-                if selected_telegram.enabled:
-                    background_tasks.add_task(
-                        selected_telegram.notify,
-                        stored,
-                        snapshot_jpeg=None,
-                    )
+                background_tasks.add_task(alerts.notify_confirmed, stored, snapshot=None)
 
         for position, frame in enumerate(request.skeleton_sequence):
             timestamp_ms = (
@@ -268,6 +379,13 @@ def create_app(
         persist_result(final_result)
 
         prediction_data = prediction_to_dict(prediction)
+        activity_probs: dict | None = None
+        if prediction.activity_probabilities is not None:
+            from fallguard.domain.enums import ActivityLabel
+            activity_probs = {
+                label.name: float(p)
+                for label, p in zip(ActivityLabel, prediction.activity_probabilities, strict=False)
+            }
         return {
             "camera_id": request.camera_id,
             "person_id": request.person_id,
@@ -285,6 +403,10 @@ def create_app(
             "latency_ms": prediction.latency_ms,
             "evidence": list(dict.fromkeys([*prediction.evidence, *event.evidence])),
             "timestamp_ms": prediction.timestamp_ms,
+            "detected_activity": (
+                prediction.activity.name if prediction.activity is not None else None
+            ),
+            "activity_probabilities": activity_probs,
         }
 
     @application.post("/v1/predict/video", tags=["inference"])
@@ -411,6 +533,7 @@ def create_app(
                     timestamp_ms=record.get("timestamp_ms", 0),
                 )
 
+        _store_video_telemetry(selected_store, result_data, stored_events)
         result_data["events"] = stored_events
         result_data["camera_id"] = camera_id
         result_data["person_id"] = person_id
@@ -466,7 +589,13 @@ def create_app(
         )
         if event is None:
             raise HTTPException(status_code=404, detail="Event not found")
-        return event
+        # A reviewer who has looked at the alert also stops any pending escalation.
+        alerts.acknowledge(
+            event_id,
+            status="false_alarm" if feedback.label == "false_alarm" else "acknowledged",
+            by=feedback.reviewer,
+        )
+        return selected_store.get_event(event_id) or event
 
     @application.get("/v1/metrics/summary", tags=["events"])
     def metrics_summary() -> dict[str, Any]:
@@ -475,6 +604,27 @@ def create_app(
         summary["fallback_model"] = bool(getattr(selected_classifier, "is_fallback", False))
         return summary
 
+    register_live_routes(
+        application,
+        settings=settings,
+        monitor=monitor,
+        hub=hub,
+        alerts=alerts,
+        store=selected_store,
+        base_dir=Path(base_dir) if base_dir is not None else None,
+    )
+    register_insight_routes(application, store=selected_store, web_dir=web_dir)
+    register_call_routes(
+        application,
+        settings=settings,
+        manager=call_manager,
+        rooms=call_rooms,
+        store=selected_store,
+        hub=hub,
+        alerts=alerts,
+        security=call_security,
+        web_dir=web_dir,
+    )
     return application
 
 
@@ -557,7 +707,7 @@ def _try_extract_video_snapshot(
 
 
 def _create_video_evidence_and_notify(
-    store: SQLiteEventStore,
+    store: SqlStore,
     telegram: TelegramNotifier,
     event: dict[str, Any],
     *,
@@ -658,6 +808,37 @@ def _default_pose_estimator(settings: AppConfig) -> PoseEstimator:
             except (OSError, RuntimeError, ValueError):
                 continue
     return NullPoseEstimator()
+
+
+def _store_video_telemetry(
+    store: Any,
+    result_data: Mapping[str, Any],
+    stored_events: list[dict[str, Any]],
+) -> None:
+    """Keep the telemetry around every confirmed fall found in an uploaded video."""
+
+    recorder = getattr(store, "record_samples", None)
+    if recorder is None:
+        return
+    from fallguard.db.telemetry import sample_from_timeline_point, window_around
+
+    samples = [
+        sample
+        for point in result_data.get("timeline", [])
+        if (sample := sample_from_timeline_point(point)) is not None
+    ]
+    for event in stored_events:
+        confirmed = (event.get("metadata") or {}).get("confirmed_at_ms")
+        if confirmed is None:
+            continue
+        try:
+            recorder(event["event_id"], window_around(samples, int(confirmed)))
+        except Exception:  # noqa: BLE001 - telemetry must never fail an upload
+            LOGGER.exception("Could not store telemetry for %s", event.get("event_id"))
+
+
+def _environment_flag(name: str) -> bool:
+    return os.getenv(name, "").strip().lower() in {"1", "true", "yes", "on"}
 
 
 def _environment_int(name: str, *, default: int, minimum: int) -> int:

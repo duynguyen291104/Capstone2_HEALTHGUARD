@@ -1,0 +1,54 @@
+# FallGuard database stack: PostgreSQL 16 + Adminer (web UI to browse the data).
+#
+#   Start     docker compose up -d
+#   Stop      docker compose down            (data is kept in the named volume)
+#   Reset     docker compose down -v         (DELETES all data)
+#   Browse    http://127.0.0.1:8081          (System: PostgreSQL, Server: db; user/password below)
+#   Connect   postgresql+psycopg://fallguard:fallguard_dev_password@127.0.0.1:5432/fallguard
+#
+# Then point FallGuard at it:   set FALLGUARD_DATABASE_URL=<the Connect URL above>
+# Change the password (and set it in FALLGUARD_DATABASE_URL) before exposing the port anywhere.
+# Ports are bound to 127.0.0.1 only.
+
+name: fallguard
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: fallguard-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${FALLGUARD_DB_NAME:-fallguard}
+      POSTGRES_USER: ${FALLGUARD_DB_USER:-fallguard}
+      POSTGRES_PASSWORD: ${FALLGUARD_DB_PASSWORD:-fallguard_dev_password}
+      TZ: UTC
+    command: ["postgres", "-c", "timezone=UTC", "-c", "log_min_duration_statement=500"]
+    ports:
+      - "127.0.0.1:${FALLGUARD_DB_PORT:-5432}:5432"
+    volumes:
+      - fallguard-pgdata:/var/lib/postgresql/data
+      # Generated from src/fallguard/db/schema.py (see db/README.md). Runs once, on first start.
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/10-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
+  adminer:
+    image: adminer:4
+    container_name: fallguard-adminer
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ADMINER_DEFAULT_SERVER: db
+      ADMINER_DESIGN: pepa-linha-dark
+    ports:
+      - "127.0.0.1:${FALLGUARD_ADMINER_PORT:-8081}:8080"
+
+volumes:
+  fallguard-pgdata:
+    name: fallguard-pgdata

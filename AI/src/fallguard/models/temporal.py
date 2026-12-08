@@ -9,17 +9,17 @@ from torch.nn.utils.rnn import pack_padded_sequence
 
 
 class TemporalOutput(NamedTuple):
-    """Logits produced by the two supervised heads.
+    """Logits produced by all supervised heads.
 
-    A ``NamedTuple`` deliberately keeps the output convenient for both styles
-    commonly used by callers::
-
-        posture_logits, event_logits = model(windows)
-        event_logits = model(windows).event_logits
+    Backward-compatible: callers that unpack as ``(posture_logits, event_logits)``
+    still work because NamedTuple unpacking stops at two elements when only
+    two are expected.  Explicit attribute access is preferred for new code.
     """
 
     posture_logits: Tensor
     event_logits: Tensor
+    # None when the model was built without num_activity_classes > 0
+    activity_logits: Tensor | None = None
 
     @property
     def fall_logits(self) -> Tensor:
@@ -228,7 +228,7 @@ register_model("tcn", TCNEncoder)
 
 
 class MultiTaskTemporalModel(nn.Module):
-    """Shared causal encoder with posture and fall-event classification heads."""
+    """Shared causal encoder with posture, fall-event, and optional activity heads."""
 
     def __init__(
         self,
@@ -239,6 +239,7 @@ class MultiTaskTemporalModel(nn.Module):
         num_layers: int = 2,
         dropout: float = 0.30,
         posture_classes: int = 3,
+        num_activity_classes: int = 0,
     ) -> None:
         super().__init__()
         if input_size < 1:
@@ -251,6 +252,8 @@ class MultiTaskTemporalModel(nn.Module):
             raise ValueError("dropout must be in [0, 1)")
         if posture_classes < 2:
             raise ValueError("posture_classes must be at least 2")
+        if num_activity_classes < 0:
+            raise ValueError("num_activity_classes must be non-negative")
 
         normalized_architecture = architecture.strip().lower()
         try:
@@ -267,10 +270,17 @@ class MultiTaskTemporalModel(nn.Module):
         self.num_layers = int(num_layers)
         self.dropout_probability = float(dropout)
         self.posture_classes = int(posture_classes)
+        self.num_activity_classes = int(num_activity_classes)
         self.encoder = builder(input_size, hidden_size, num_layers, dropout)
         self.head_dropout = nn.Dropout(dropout)
         self.posture_head = nn.Linear(self.encoder.output_size, posture_classes)
         self.event_head = nn.Linear(self.encoder.output_size, 1)
+        # Activity head is optional; absent when num_activity_classes == 0
+        self.activity_head: nn.Linear | None = (
+            nn.Linear(self.encoder.output_size, num_activity_classes)
+            if num_activity_classes > 0
+            else None
+        )
         self.reset_parameters()
 
     def reset_parameters(self) -> None:
@@ -278,6 +288,9 @@ class MultiTaskTemporalModel(nn.Module):
         nn.init.zeros_(self.posture_head.bias)
         nn.init.xavier_uniform_(self.event_head.weight)
         nn.init.zeros_(self.event_head.bias)
+        if self.activity_head is not None:
+            nn.init.xavier_uniform_(self.activity_head.weight)
+            nn.init.zeros_(self.activity_head.bias)
 
     def encode(self, inputs: Tensor, lengths: Tensor | None = None) -> Tensor:
         _validate_inputs(inputs, self.input_size)
@@ -291,7 +304,12 @@ class MultiTaskTemporalModel(nn.Module):
         shared_features = self.head_dropout(self.encode(inputs, lengths))
         posture_logits = self.posture_head(shared_features)
         event_logits = self.event_head(shared_features).squeeze(-1)
-        return TemporalOutput(posture_logits, event_logits)
+        activity_logits = (
+            self.activity_head(shared_features)
+            if self.activity_head is not None
+            else None
+        )
+        return TemporalOutput(posture_logits, event_logits, activity_logits)
 
     def checkpoint_spec(self) -> dict[str, Any]:
         """Architecture fields required to reconstruct this model."""
@@ -303,6 +321,7 @@ class MultiTaskTemporalModel(nn.Module):
             "num_layers": self.num_layers,
             "dropout": self.dropout_probability,
             "posture_classes": self.posture_classes,
+            "num_activity_classes": self.num_activity_classes,
         }
 
 
@@ -335,6 +354,7 @@ def build_model(
         "num_layers",
         "dropout",
         "posture_classes",
+        "num_activity_classes",
     }
     return MultiTaskTemporalModel(**{key: value for key, value in values.items() if key in allowed})
 
@@ -359,6 +379,7 @@ def _model_values(config: Any) -> dict[str, Any]:
         "num_layers",
         "dropout",
         "posture_classes",
+        "num_activity_classes",
     )
     return {name: getattr(config, name) for name in field_names if hasattr(config, name)}
 

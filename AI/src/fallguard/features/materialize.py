@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from fallguard.data.manifest import SPLIT_NAMES, ManifestEntry, read_manifest
+from fallguard.data.urfd import derive_activity_labels
 from fallguard.features.preprocessing import build_frame_features
 from fallguard.features.windows import CausalWindowBatch, build_causal_windows
 from fallguard.pose.prepare import validate_pose_npz
@@ -46,6 +47,7 @@ class _SequenceWindows:
     frame_indices: np.ndarray
     timestamps_ms: np.ndarray
     provenance: str
+    activity_targets: np.ndarray
 
 
 def _resolve_entries(
@@ -92,6 +94,17 @@ def _sequence_windows(
         frame_indices = np.asarray(archive["frame_indices"], dtype=np.int64)
         timestamps = np.asarray(archive["timestamps_ms"], dtype=np.int64)
         provenance = str(np.asarray(archive["annotation_provenance"]).reshape(-1)[0])
+
+    # Per-frame hip-center velocity (L2 norm) for activity pseudo-labelling.
+    # Landmarks shape: [T, 33, 4] with xyz in columns 0-2; hips at indices 23/24.
+    hip_center = (landmarks[:, 23, :3] + landmarks[:, 24, :3]) * 0.5
+    hip_velocity = np.zeros(len(landmarks), dtype=np.float32)
+    hip_velocity[1:] = np.linalg.norm(np.diff(hip_center, axis=0), axis=1)
+
+    activity_per_frame = derive_activity_labels(
+        posture, event, entry.sequence_id, velocity_norm=hip_velocity
+    )
+
     features = build_frame_features(
         landmarks,
         valid,
@@ -111,6 +124,8 @@ def _sequence_windows(
         sequence_id=entry.sequence_id,
         drop_unknown_targets=True,
     )
+    # Index per-frame activity labels at each window's target (last) frame.
+    activity_window_targets = activity_per_frame[batch.end_indices]
     return _SequenceWindows(
         batch=batch,
         group_id=entry.group_id,
@@ -118,6 +133,7 @@ def _sequence_windows(
         frame_indices=frame_indices,
         timestamps_ms=timestamps,
         provenance=provenance,
+        activity_targets=activity_window_targets,
     )
 
 
@@ -206,6 +222,9 @@ def materialize_window_datasets(
         event = np.concatenate(
             [sequence.batch.event_targets for sequence in sequences]
         ).astype(np.int64, copy=False)
+        activity = np.concatenate(
+            [sequence.activity_targets for sequence in sequences]
+        ).astype(np.int64, copy=False)
         validity = np.concatenate(
             [sequence.batch.validity for sequence in sequences], axis=0
         )
@@ -253,6 +272,7 @@ def materialize_window_datasets(
             features=features,
             posture_targets=posture,
             event_targets=event,
+            activity_targets=activity,
             validity=validity,
             start_indices=starts.astype(np.int64, copy=False),
             end_indices=ends.astype(np.int64, copy=False),
@@ -278,3 +298,4 @@ def materialize_window_datasets(
 
 # CLI-oriented alias.
 prepare_window_datasets = materialize_window_datasets
+

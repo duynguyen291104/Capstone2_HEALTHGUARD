@@ -334,3 +334,4 @@ def build_frame_features(
 
 # Concise aliases used by training/runtime callers.
 extract_features = build_frame_features
+

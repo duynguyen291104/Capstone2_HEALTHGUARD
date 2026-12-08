@@ -12,15 +12,30 @@ class CausalSequenceBuffer(Sequence[PoseFrame]):
     The window never contains a future frame relative to its target: callers
     always receive the most recent ``window_size`` observations and should
     assign a prediction to the final frame.
+
+    When ``min_frames_for_prediction`` is set to a value smaller than
+    ``window_size``, the buffer fires as soon as that many frames are available
+    (still obeying the stride cadence).  ``padded_window()`` returns a full
+    ``window_size``-length tuple where missing leading frames are filled by
+    repeating the earliest available frame — strictly causal, no future data.
+    Setting ``min_frames_for_prediction=0`` (default) requires the full window.
     """
 
-    def __init__(self, window_size: int = 40, stride: int = 5) -> None:
+    def __init__(
+        self,
+        window_size: int = 40,
+        stride: int = 5,
+        min_frames_for_prediction: int = 0,
+    ) -> None:
         if window_size < 1:
             raise ValueError("window_size must be at least 1")
         if stride < 1:
             raise ValueError("stride must be at least 1")
+        if min_frames_for_prediction < 0:
+            raise ValueError("min_frames_for_prediction must be non-negative")
         self.window_size = int(window_size)
         self.stride = int(stride)
+        self.min_frames_for_prediction = int(min_frames_for_prediction)
         self._frames: deque[PoseFrame] = deque(maxlen=self.window_size)
         self._frames_seen = 0
         self._last_timestamp_ms: int | None = None
@@ -43,10 +58,23 @@ class CausalSequenceBuffer(Sequence[PoseFrame]):
     add = append
 
     @property
+    def _effective_min_frames(self) -> int:
+        if self.min_frames_for_prediction > 0:
+            return min(self.min_frames_for_prediction, self.window_size)
+        return self.window_size
+
+    @property
     def ready(self) -> bool:
-        if len(self._frames) < self.window_size:
+        effective_min = self._effective_min_frames
+        if len(self._frames) < effective_min:
             return False
-        return (self._frames_seen - self.window_size) % self.stride == 0
+        # For the full-window case, preserve original exact stride semantics.
+        if effective_min == self.window_size:
+            return (self._frames_seen - self.window_size) % self.stride == 0
+        # Early-prediction: fire on every stride step once min_frames reached.
+        # At warm-up (len < window_size), fire on every stride step.
+        # After full, continue on every stride step (same cadence).
+        return (self._frames_seen - effective_min) % self.stride == 0
 
     @property
     def full(self) -> bool:
@@ -66,6 +94,23 @@ class CausalSequenceBuffer(Sequence[PoseFrame]):
                 f"Sequence window is incomplete: {len(self._frames)}/{self.window_size} frames"
             )
         return tuple(self._frames)
+
+    def padded_window(self) -> tuple[PoseFrame, ...]:
+        """Return a full ``window_size`` tuple, padding the front if needed.
+
+        When the buffer has fewer than ``window_size`` frames, the earliest
+        available frame is repeated to fill the leading positions.  This is
+        strictly causal: only data available at the current moment is used.
+        If the buffer is already full, returns the same result as ``window()``.
+        """
+        frames = tuple(self._frames)
+        n = len(frames)
+        if n == 0:
+            raise RuntimeError("padded_window() called on an empty buffer")
+        if n >= self.window_size:
+            return frames[-self.window_size :]
+        pad_count = self.window_size - n
+        return (frames[0],) * pad_count + frames
 
     snapshot = window
     get_window = window

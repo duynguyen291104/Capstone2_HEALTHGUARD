@@ -37,6 +37,8 @@ telegram_app = typer.Typer(
 app.add_typer(data_app, name="data")
 app.add_typer(infer_app, name="infer")
 app.add_typer(telegram_app, name="telegram")
+db_app = typer.Typer(help="Inspect and manage the FallGuard database.", no_args_is_help=True)
+app.add_typer(db_app, name="db")
 
 
 def _configure_utf8_console() -> None:
@@ -546,6 +548,7 @@ def infer_video_command(
         state_machine=FallStateMachine(settings.event_detection),
         window_size=settings.data.window_size,
         stride=settings.data.stride,
+        min_frames_for_prediction=settings.event_detection.min_frames_for_prediction,
         window_adapter=adapter,
     )
     try:
@@ -667,6 +670,88 @@ def telegram_test_command(
     raise typer.Exit(1)
 
 
+def _db_url(url: str | None) -> str:
+    chosen = (url or os.environ.get("FALLGUARD_DATABASE_URL") or "").strip()
+    if not chosen:
+        raise typer.BadParameter(
+            "Pass --url or set FALLGUARD_DATABASE_URL "
+            "(e.g. postgresql+psycopg://fallguard:fallguard_dev_password@127.0.0.1:5432/fallguard)."
+        )
+    return chosen
+
+
+@db_app.command("init")
+def db_init_command(
+    url: str | None = typer.Option(None, help="Database URL (default: FALLGUARD_DATABASE_URL)."),
+) -> None:
+    """Create the schema (idempotent) and show what exists."""
+
+    from fallguard.db import SCHEMA_VERSION, SqlStore
+
+    store = SqlStore(_db_url(url))
+    console.print(f"[green]Database ready[/green] ({store.dialect}), schema v{SCHEMA_VERSION}")
+    for table, count in store.table_counts().items():
+        console.print(f"  {table:<24} {count:>6} rows")
+    store.close()
+
+
+@db_app.command("status")
+def db_status_command(
+    url: str | None = typer.Option(None, help="Database URL (default: FALLGUARD_DATABASE_URL)."),
+) -> None:
+    """Check the connection and print row counts."""
+
+    from fallguard.db import SqlStore
+
+    store = SqlStore(_db_url(url), create=False)
+    if not store.ping():
+        console.print("[red]Cannot reach the database.[/red]")
+        raise typer.Exit(1)
+    console.print(f"[green]Connected[/green] to {store.url.render_as_string(hide_password=True)}")
+    for table, count in store.table_counts().items():
+        console.print(f"  {table:<24} {count:>6} rows")
+    store.close()
+
+
+@db_app.command("schema")
+def db_schema_command() -> None:
+    """Print the PostgreSQL DDL generated from the schema (redirect into db/schema.sql)."""
+
+    from fallguard.db.ddl import generate_schema_sql
+
+    typer.echo(generate_schema_sql(), nl=False)
+
+
+@db_app.command("import-legacy")
+def db_import_legacy_command(
+    source: Path = typer.Argument(..., exists=True, dir_okay=False, help="Old runtime/fallguard.db"),
+    url: str | None = typer.Option(None, help="Target database URL (default: FALLGUARD_DATABASE_URL)."),
+) -> None:
+    """Copy events and calls from an old SQLite file into the target database (read-only on the source)."""
+
+    import sqlite3
+
+    from fallguard.db import SqlStore
+
+    connection = sqlite3.connect(f"file:{source.resolve().as_posix()}?mode=ro", uri=True)
+    connection.row_factory = sqlite3.Row
+    tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if "events" not in tables:
+        console.print("[red]The file has no events table.[/red]")
+        raise typer.Exit(1)
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(events)")}
+    if "evidence_json" not in columns:
+        console.print("[yellow]This file already uses the new schema; nothing to import.[/yellow]")
+        raise typer.Exit(0)
+    events = [dict(row) for row in connection.execute("SELECT * FROM events")]
+    calls = [dict(row) for row in connection.execute("SELECT * FROM calls")] if "calls" in tables else []
+    connection.close()
+    store = SqlStore(_db_url(url))
+    imported = store.import_legacy(events, calls)
+    console.print(f"[green]Imported {imported} events and {len(calls)} calls.[/green]")
+    store.close()
+
+
 @infer_app.command("camera")
 def infer_camera_command(
     source: int = typer.Option(0, min=0),
@@ -693,7 +778,7 @@ def infer_camera_command(
 
     import cv2
 
-    from fallguard.api.store import SQLiteEventStore
+    from fallguard.db import open_store
     from fallguard.inference.evidence import save_snapshot
     from fallguard.inference.pipeline import InferencePipeline, event_to_dict
     from fallguard.inference.state_machine import FallStateMachine
@@ -709,6 +794,7 @@ def infer_camera_command(
         state_machine=FallStateMachine(settings.event_detection),
         window_size=settings.data.window_size,
         stride=settings.data.stride,
+        min_frames_for_prediction=settings.event_detection.min_frames_for_prediction,
         window_adapter=adapter,
     )
     capture = cv2.VideoCapture(source)
@@ -717,7 +803,7 @@ def infer_camera_command(
         raise typer.BadParameter(f"Could not open camera {source}")
 
     resolved_camera_id = camera_id or f"CAM-LIVE-{source}"
-    event_store = SQLiteEventStore(settings.paths.runtime_dir / "fallguard.db")
+    event_store = open_store(settings.paths.runtime_dir)
     snapshot_dir = settings.paths.runtime_dir / "results" / "snapshots"
     notifier = TelegramNotifier.from_env()
     telegram_enabled = telegram_alerts and notifier.enabled
@@ -953,6 +1039,9 @@ def _runtime_components(
 
 
 def _default_checkpoint() -> Path:
+    activity_ckpt = Path("artifacts/urfd_activity_v1/best.pt")
+    if activity_ckpt.is_file():
+        return activity_ckpt
     return Path("artifacts/urfd_preview_gru/best.pt")
 
 

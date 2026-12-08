@@ -221,6 +221,7 @@ def _fit(
         posture_loss_weight=float(_config_value(config, "model.posture_loss_weight", 0.30)),
         posture_class_weights=posture_weights,
         event_pos_weight=positive_weight,
+        activity_loss_weight=float(_config_value(config, "model.activity_loss_weight", 0.20)),
     ).to(device)
     optimizer = AdamW(
         model.parameters(),
@@ -407,10 +408,17 @@ def run_epoch(
             features = features.to(device, non_blocking=True)
             posture_labels = posture_labels.to(device, non_blocking=True)
             event_labels = event_labels.to(device, non_blocking=True)
+            # Optional activity labels — present only when WindowDataset has activity_labels
+            activity_labels = None
+            if isinstance(batch, Mapping) and "activity_label" in batch:
+                activity_labels = batch["activity_label"].to(device, non_blocking=True)
             if training:
                 optimizer.zero_grad(set_to_none=True)
             output = model(features)
-            losses = criterion(output, posture_labels, event_labels)
+            if activity_labels is not None:
+                losses = criterion(output, posture_labels, event_labels, activity_labels)
+            else:
+                losses = criterion(output, posture_labels, event_labels)
             if training:
                 losses.total.backward()
                 optimizer.step()

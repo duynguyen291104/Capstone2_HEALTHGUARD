@@ -10,20 +10,7 @@
   <body>
     <div class="ambient ambient-one"></div>
     <div class="ambient ambient-two"></div>
-    <header class="topbar">
-      <a class="brand" href="/" aria-label="FallGuard AI">
-        <span class="brand-mark">
-          <svg viewBox="0 0 48 48" aria-hidden="true">
-            <path d="M24 3 42 10v12c0 11.4-7.3 19.1-18 23C13.3 41.1 6 33.4 6 22V10L24 3Z"/>
-            <path class="pulse" d="m12 25 7-1 3-8 5 15 3-7h7"/>
-          </svg>
-        </span>
-        <span><strong>FallGuard</strong><small>AI Safety Console</small></span>
-      </a>
-      <div class="system-pill" id="systemStatus">
-        <i></i><span>Đang kết nối</span>
-      </div>
-    </header>
+    <header class="topbar"></header>
 
     <main>
       <section class="hero">
@@ -67,6 +54,106 @@
           <div><small>Bất động TB</small><strong id="metricInactive">—</strong></div>
           <p>Giây sau sự kiện</p>
         </article>
+      </section>
+
+      <section class="panel live-panel" id="livePanel" aria-label="Giám sát thời gian thực">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">LIVE MONITOR</p>
+            <h2>Giám sát thời gian thực</h2>
+          </div>
+          <span class="live-pill" id="liveConn"><i></i><span>Đang kết nối</span></span>
+        </div>
+
+        <div class="alert-banner hidden" id="alertBanner" role="alert">
+          <div class="alert-text">
+            <strong id="alertTitle">PHÁT HIỆN TÉ NGÃ</strong>
+            <span id="alertDetail"></span>
+            <span class="alert-call hidden" id="alertCall"></span>
+          </div>
+          <div class="alert-actions">
+            <button class="secondary-button hidden" id="callButton" type="button">📹 Gọi video</button>
+            <button class="secondary-button" id="ackButton" type="button">✅ Đã kiểm tra</button>
+            <button class="ghost-button" id="falseButton" type="button">❌ Cảnh báo giả</button>
+          </div>
+        </div>
+
+        <div class="live-grid">
+          <div class="live-stage">
+            <div class="live-video" id="liveVideoBox">
+              <img id="liveVideo" alt="Luồng giám sát trực tiếp" class="hidden">
+              <div class="live-placeholder" id="livePlaceholder">
+                <span class="skeleton-glyph">◉</span>
+                <strong>Chưa có phiên giám sát</strong>
+                <p>Chọn webcam hoặc một video mẫu rồi bấm “Bắt đầu”.</p>
+              </div>
+              <span class="live-state-badge" id="liveBadge">IDLE</span>
+            </div>
+            <div class="live-controls">
+              <label class="grow"><span>Nguồn</span>
+                <select id="liveSource"><option value="0">Webcam 0</option></select>
+              </label>
+              <label><span>Camera ID</span><input id="liveCamera" value="CAM-LIVE-01" maxlength="128"></label>
+              <label class="check-inline"><input id="liveUrfd" type="checkbox"><span>Video URFD</span></label>
+              <label class="check-inline"><input id="liveLoop" type="checkbox"><span>Lặp lại</span></label>
+              <div class="live-buttons">
+                <button class="primary-button compact" id="liveStart" type="button"><span>Bắt đầu</span><b>▶</b></button>
+                <button class="ghost-button" id="liveStop" type="button" disabled>■ Dừng</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="live-side">
+            <div class="risk-card" id="riskCard" data-band="low">
+              <div>
+                <small>ĐIỂM RỦI RO</small>
+                <strong><span id="riskScore">0</span><em>/100</em></strong>
+                <span class="risk-band" id="riskBand">THẤP</span>
+              </div>
+              <div class="risk-meter"><i id="riskFill"></i></div>
+            </div>
+            <div class="live-stats">
+              <div><small>Xác suất ngã</small><strong id="statProb">—</strong></div>
+              <div><small>Tư thế</small><strong id="statPosture">—</strong></div>
+              <div><small>Hoạt động</small><strong id="statActivity">—</strong></div>
+              <div><small>Bất động</small><strong id="statInactive">—</strong></div>
+              <div><small>Chất lượng pose</small><strong id="statPose">—</strong></div>
+              <div><small>Khung đã xử lý</small><strong id="statFrames">0</strong></div>
+            </div>
+            <div class="chart-card">
+              <div class="timeline-head"><span>Xác suất ngã &amp; rủi ro</span><small><b class="key-line mint"></b>xác suất <b class="key-line amber"></b>rủi ro</small></div>
+              <canvas id="liveChart" width="520" height="120"></canvas>
+            </div>
+            <div class="reason-card">
+              <div class="timeline-head"><span>Vì sao hệ thống đánh giá như vậy?</span></div>
+              <ul id="liveReasons"><li class="muted">Chưa có dự đoán.</li></ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="escalation-box hidden" id="escalationBox">
+          <div class="timeline-head"><span>Leo thang cảnh báo đang chờ xác nhận</span><small id="escalationCount"></small></div>
+          <div id="escalationRows"></div>
+        </div>
+      </section>
+
+      <section class="panel dash-chat" id="askPanel" aria-label="Hỏi FallGuard">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">ASK FALLGUARD</p>
+            <h2>Hỏi FallGuard về dữ liệu</h2>
+          </div>
+          <a class="step-label" href="/ask" style="text-decoration:none">MỞ TOÀN MÀN HÌNH →</a>
+        </div>
+        <div class="dash-chat-grid">
+          <div id="dashChat"></div>
+          <article class="card card-pad">
+            <h3>24 giờ qua</h3>
+            <p class="sub" id="dashSummary">Đang tải…</p>
+            <div id="dashChart"></div>
+            <p style="margin:14px 0 0"><a class="secondary-button" href="/analytics" style="display:inline-block;text-decoration:none">Xem phân tích chi tiết →</a></p>
+          </article>
+        </div>
       </section>
 
       <section class="workspace-grid">
@@ -171,7 +258,7 @@
                 <th>Trạng thái</th>
                 <th>Nguy cơ</th>
                 <th>Bất động</th>
-                <th>Phản hồi</th>
+                <th>Xử lý</th>
               </tr>
             </thead>
             <tbody id="eventRows">
@@ -181,6 +268,23 @@
         </div>
       </section>
     </main>
+
+    <section class="panel history-panel call-log hidden" id="callHistoryPanel" style="width:min(1180px,calc(100% - 40px));margin:22px auto 0">
+      <div class="panel-heading history-heading">
+        <div>
+          <p class="eyebrow">CALL LOG</p>
+          <h2>Lịch sử cuộc gọi video</h2>
+        </div>
+        <span class="live-pill" id="devicePill"><i></i><span>Thiết bị tại nhà: —</span></span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Thời điểm</th><th>Sự kiện</th><th>Trạng thái</th><th>Thời lượng</th><th>Video</th></tr></thead>
+          <tbody id="callRows"><tr><td class="loading-row" colspan="5">Chưa có cuộc gọi nào.</td></tr></tbody>
+        </table>
+      </div>
+      <p class="call-note" style="margin-top:14px">Mở <a class="text-link" href="/home" target="_blank">/home</a> trên máy tính bảng đặt trong phòng để nhận cuộc gọi. Cuộc gọi không được ghi lại.</p>
+    </section>
 
     <dialog id="feedbackDialog">
       <form method="dialog" id="feedbackForm">
@@ -201,8 +305,12 @@
       </form>
     </dialog>
 
-    <footer><span>FallGuard AI · Capstone MVP</span><span>Privacy-first pose analytics</span></footer>
+    <footer></footer>
     <div id="toast" role="status" aria-live="polite"></div>
+    <script src="/static/shell.js" defer></script>
+    <script src="/static/charts.js" defer></script>
+    <script src="/static/chat.js" defer></script>
     <script src="/static/app.js" defer></script>
+    <script src="/static/dashboard-insights.js" defer></script>
   </body>
 </html>

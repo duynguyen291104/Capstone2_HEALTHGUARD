@@ -66,6 +66,9 @@ class ModelConfig(BaseModel):
     dropout: float = Field(0.30, ge=0.0, lt=1.0)
     posture_classes: int = Field(3, ge=2)
     posture_loss_weight: float = Field(0.30, ge=0.0)
+    # 0 = disabled (backward compatible); 6 = ActivityLabel enum size
+    num_activity_classes: int = Field(0, ge=0)
+    activity_loss_weight: float = Field(0.20, ge=0.0)
 
 
 class TrainingConfig(BaseModel):
@@ -87,6 +90,20 @@ class EventDetectionConfig(BaseModel):
     inactive_seconds: float = Field(8.0, ge=0.0)
     recovery_upright_seconds: float = Field(1.5, ge=0.0)
     cooldown_seconds: float = Field(20.0, ge=0.0)
+    # Phase 2: allow prediction before the full window is filled.
+    # 0 = require full window_size frames (original behavior, backward compatible).
+    # N > 0 = fire after N frames, padding the remainder with the earliest frame.
+    min_frames_for_prediction: int = Field(0, ge=0)
+    # Context-aware verification (opt-in; defaults reproduce the previous behaviour).
+    # When the activity head reports a benign context (standing, walking, sitting,
+    # bending) with at least ``activity_min_probability`` confidence, the confirmation
+    # bar is raised and extra lying time is required. A fall is never blocked outright:
+    # the activity head can only slow confirmation down, so a mislabelled activity
+    # cannot suppress a real alert.
+    activity_aware: bool = False
+    activity_min_probability: float = Field(0.60, ge=0.0, le=1.0)
+    activity_confirm_penalty: float = Field(0.05, ge=0.0, le=1.0)
+    activity_extra_lying_seconds: float = Field(1.0, ge=0.0)
 
 
 class ApiConfig(BaseModel):
@@ -94,6 +111,66 @@ class ApiConfig(BaseModel):
     port: int = Field(8000, ge=1, le=65535)
     max_upload_mb: int = Field(250, ge=1)
     cors_origins: list[str] = []
+
+
+class EscalationStep(BaseModel):
+    """One reminder or escalation step, measured from the first alert."""
+
+    after_seconds: float = Field(gt=0.0)
+    target: Literal["primary", "secondary", "all"] = "primary"
+
+
+class EscalationConfig(BaseModel):
+    """Re-notify (and widen the audience) while a confirmed fall is unacknowledged."""
+
+    enabled: bool = False
+    steps: list[EscalationStep] = Field(
+        default_factory=lambda: [
+            EscalationStep(after_seconds=60.0, target="primary"),
+            EscalationStep(after_seconds=180.0, target="secondary"),
+        ]
+    )
+    poll_interval_seconds: float = Field(1.0, gt=0.0)
+    notify_on_recovery: bool = True
+    restore_window_seconds: float = Field(900.0, gt=0.0)
+
+    @model_validator(mode="after")
+    def validate_steps(self) -> EscalationConfig:
+        times = [step.after_seconds for step in self.steps]
+        if any(later <= earlier for earlier, later in zip(times, times[1:], strict=False)):
+            raise ValueError("escalation steps must have strictly increasing after_seconds")
+        return self
+
+
+class LiveConfig(BaseModel):
+    """Real-time monitoring sessions driven by the API server."""
+
+    enabled: bool = True
+    # Video files may only be replayed from these directories (relative to the
+    # working directory). Network streams are refused unless explicitly allowed.
+    allowed_video_dirs: list[str] = Field(default_factory=lambda: ["demo_videos"])
+    allow_network_sources: bool = False
+    jpeg_quality: int = Field(70, ge=30, le=95)
+    stream_max_fps: float = Field(15.0, gt=0.0, le=60.0)
+    history_points: int = Field(120, ge=10, le=2000)
+
+
+class CallsConfig(BaseModel):
+    """One-tap video call between a caregiver and a device in the monitored room."""
+
+    enabled: bool = False
+    ring_timeout_seconds: float = Field(45.0, gt=0.0)
+    max_call_seconds: float = Field(1800.0, gt=0.0)
+    # Media travels peer-to-peer, so losing the signalling sockets does not end a call by itself:
+    # an active call with nobody connected fails only after this long without anyone rejoining.
+    reconnect_grace_seconds: float = Field(15.0, ge=0.0)
+    token_ttl_seconds: float = Field(3600.0, gt=0.0)
+    start_token_ttl_seconds: float = Field(1800.0, gt=0.0)
+    # Empty by default so no third party sees IP addresses unless you opt in
+    # (e.g. "stun:stun.l.google.com:19302"). TURN credentials come from the
+    # FALLGUARD_TURN_* environment variables, never from YAML.
+    stun_urls: list[str] = Field(default_factory=list)
+    history_limit: int = Field(50, ge=1, le=500)
 
 
 class AppConfig(BaseModel):
@@ -105,6 +182,9 @@ class AppConfig(BaseModel):
     training: TrainingConfig = TrainingConfig()
     event_detection: EventDetectionConfig = EventDetectionConfig()
     api: ApiConfig = ApiConfig()
+    escalation: EscalationConfig = EscalationConfig()
+    live: LiveConfig = LiveConfig()
+    calls: CallsConfig = CallsConfig()
 
 
 DEFAULT_CONFIG_PATH = Path("configs/mvp.yaml")

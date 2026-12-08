@@ -25,6 +25,8 @@ dependencies = [
   "requests>=2.32,<3",
   "rich>=13.8,<15",
   "scikit-learn>=1.5,<2",
+  "sqlalchemy>=2.0,<3",
+  "psycopg[binary]>=3.2,<4",
   "torch>=2.5,<3",
   "tqdm>=4.66,<5",
   "typer>=0.12,<1",
@@ -35,6 +37,8 @@ dependencies = [
 dev = [
   "pytest>=8.3,<10",
   "pytest-cov>=5,<8",
+  # Embedded PostgreSQL 16 so the Postgres code path is tested without Docker.
+  "pgserver>=0.1.4,<0.2",
   "ruff>=0.8,<1",
 ]
 

@@ -28,10 +28,11 @@ def test_temporal_architectures_return_two_heads(architecture: str) -> None:
     )
     output = model(torch.randn(4, 9, 7))
 
-    posture_logits, event_logits = output
+    posture_logits, event_logits = output.posture_logits, output.event_logits
     assert posture_logits.shape == (4, 3)
     assert event_logits.shape == (4,)
     assert output.fall_logits is output.event_logits
+    assert output.activity_logits is None  # no activity head by default
     assert {"gru", "lstm", "tcn"}.issubset(available_models())
 
 

@@ -6,7 +6,7 @@ from typing import Any
 
 import numpy as np
 
-from fallguard.domain.enums import PostureLabel, RiskLevel, SystemState
+from fallguard.domain.enums import ActivityLabel, PostureLabel, RiskLevel, SystemState
 
 
 @dataclass(slots=True, frozen=True)
@@ -48,6 +48,9 @@ class Prediction:
     model_version: str = "untrained"
     latency_ms: float = 0.0
     evidence: tuple[str, ...] = ()
+    # Activity recognition fields — None when no activity head is present
+    activity: ActivityLabel | None = None
+    activity_probabilities: tuple[float, ...] | None = None
 
     @property
     def confidence(self) -> float:

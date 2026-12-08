@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <title>FallGuard AI · Cuộc gọi video</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <link rel="stylesheet" href="/static/call.css">
+  </head>
+  <body class="call-body">
+    <header class="topbar"></header>
+
+    <main class="call-stage">
+      <div style="justify-self:center"><span class="live-pill" id="callPill"><i></i><span id="callStatus">Đang chuẩn bị…</span></span></div>
+      <div class="call-video">
+        <video id="remoteVideo" autoplay playsinline></video>
+        <div class="live-placeholder" id="remotePlaceholder">
+          <span class="skeleton-glyph">☎</span>
+          <strong id="placeholderTitle">Đang kết nối…</strong>
+          <p id="placeholderText">Video sẽ hiện khi phía bên kia trả lời.</p>
+        </div>
+        <video id="localVideo" class="call-pip hidden" autoplay playsinline muted></video>
+        <span class="call-timer" id="callTimer">00:00</span>
+        <span class="call-event" id="callEvent"></span>
+      </div>
+
+      <div class="call-bar" id="callBar">
+        <button class="ghost-button" id="muteButton" type="button" disabled>🎙 Tắt mic</button>
+        <button class="ghost-button" id="cameraButton" type="button" disabled>📷 Tắt camera</button>
+        <button class="danger-button" id="hangupButton" type="button">📞 Kết thúc</button>
+        <button class="secondary-button hidden" id="checkedButton" type="button">✅ Đã kiểm tra</button>
+      </div>
+      <p class="call-note" id="callNote">Camera và micro chỉ được bật cho cuộc gọi này và không được ghi lại.</p>
+      <a class="text-link hidden" id="backLink" href="/">← Quay lại</a>
+    </main>
+
+    <footer></footer>
+    <div id="toast" role="status" aria-live="polite"></div>
+    <script src="/static/shell.js"></script>
+    <script src="/static/call.js" defer></script>
+  </body>
+</html>

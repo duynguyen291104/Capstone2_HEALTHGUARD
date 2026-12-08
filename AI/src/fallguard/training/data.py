@@ -45,6 +45,7 @@ class WindowDataset(Dataset[dict[str, Any]]):
         posture_labels: np.ndarray | torch.Tensor | Sequence[int],
         event_labels: np.ndarray | torch.Tensor | Sequence[int | float],
         metadata: Mapping[str, Sequence[Any] | np.ndarray] | None = None,
+        activity_labels: np.ndarray | torch.Tensor | Sequence[int] | None = None,
     ) -> None:
         feature_values = _as_numpy(features, dtype=np.float32)
         if feature_values.ndim < 3:
@@ -69,9 +70,19 @@ class WindowDataset(Dataset[dict[str, Any]]):
         if not np.all(np.isin(event_values, (0, 1))):
             raise ValueError("event_labels must contain only 0 or 1")
 
+        # Activity labels are optional; -100 (ACTIVITY_IGNORE_INDEX) means unknown.
+        activity_values: np.ndarray | None = None
+        if activity_labels is not None:
+            activity_values = _activity_target_values(activity_labels, sample_count)
+
         self.features = torch.from_numpy(np.ascontiguousarray(feature_values))
         self.posture_labels = torch.as_tensor(posture_values, dtype=torch.long)
         self.event_labels = torch.as_tensor(event_values, dtype=torch.float32)
+        self.activity_labels: torch.Tensor | None = (
+            torch.as_tensor(activity_values, dtype=torch.long)
+            if activity_values is not None
+            else None
+        )
         self.metadata = _normalize_metadata(metadata or {}, sample_count)
 
     def __len__(self) -> int:
@@ -84,6 +95,8 @@ class WindowDataset(Dataset[dict[str, Any]]):
             "event_label": self.event_labels[index],
             "sample_index": int(index),
         }
+        if self.activity_labels is not None:
+            sample["activity_label"] = self.activity_labels[index]
         for key, values in self.metadata.items():
             sample[key] = _collatable_scalar(values[index])
         return sample
@@ -286,13 +299,18 @@ def _dataset_from_npz(
         sample_count = features.shape[0]
         posture = _targets_from_archive(archive[posture_key], sample_count, posture_key)
         event = _targets_from_archive(archive[event_key], sample_count, event_key)
+        activity = (
+            _targets_from_archive(archive["activity_targets"], sample_count, "activity_targets")
+            if "activity_targets" in keys
+            else None
+        )
         metadata = _metadata_from_archive(archive, sample_count)
 
     metadata.setdefault(
         "source_path",
         np.repeat(str(path.resolve()), sample_count),
     )
-    return WindowDataset(features, posture, event, metadata)
+    return WindowDataset(features, posture, event, metadata, activity_labels=activity)
 
 
 def _window_pose_sequence(
@@ -681,7 +699,7 @@ def _metadata_from_archive(
     archive: Any,
     sample_count: int,
 ) -> dict[str, np.ndarray]:
-    ignored = set(FEATURE_KEYS + POSTURE_KEYS + EVENT_KEYS)
+    ignored = set(FEATURE_KEYS + POSTURE_KEYS + EVENT_KEYS) | {"activity_targets"}
     metadata: dict[str, np.ndarray] = {}
     aliases = {
         "sequence_ids": "sequence_id",
@@ -915,6 +933,21 @@ def _collatable_scalar(value: Any) -> Any:
     if isinstance(value, bytes):
         return value.decode("utf-8")
     return value
+
+
+def _activity_target_values(
+    values: np.ndarray | torch.Tensor | Sequence[int],
+    sample_count: int,
+) -> np.ndarray:
+    """Validate and reshape activity labels; allow -100 (ignore_index)."""
+    targets = _as_numpy(values)
+    if targets.ndim > 1 and targets.shape[0] == sample_count:
+        targets = targets.reshape(sample_count, -1)[:, -1]
+    if targets.shape != (sample_count,):
+        raise ValueError(
+            f"activity_labels must have shape ({sample_count},), got {targets.shape}"
+        )
+    return targets.astype(np.int64, copy=False)
 
 
 def _seed_worker(worker_id: int) -> None:

@@ -9,7 +9,7 @@ from typing import Any
 
 import numpy as np
 
-from fallguard.domain import EventUpdate, PoseFrame, Prediction
+from fallguard.domain import ActivityLabel, EventUpdate, PoseFrame, Prediction
 from fallguard.inference.buffer import CausalSequenceBuffer
 from fallguard.inference.classifier import DummyClassifier, TemporalClassifier
 from fallguard.inference.pose import NullPoseEstimator, PoseEstimator
@@ -95,12 +95,17 @@ class InferencePipeline:
         *,
         window_size: int = 40,
         stride: int = 5,
+        min_frames_for_prediction: int = 0,
         window_adapter: Callable[[Sequence[PoseFrame]], Any] | None = None,
     ) -> None:
         self.classifier = classifier or DummyClassifier()
         self.pose_estimator = pose_estimator or NullPoseEstimator()
         self.state_machine = state_machine or FallStateMachine()
-        self.buffer = CausalSequenceBuffer(window_size=window_size, stride=stride)
+        self.buffer = CausalSequenceBuffer(
+            window_size=window_size,
+            stride=stride,
+            min_frames_for_prediction=min_frames_for_prediction,
+        )
         self.window_adapter = window_adapter
         self.latest_pose: PoseFrame | None = None
         self.latest_prediction: Prediction | None = None
@@ -122,7 +127,11 @@ class InferencePipeline:
         prediction: Prediction | None = None
         event: EventUpdate | None = None
         if due:
-            window: Any = self.buffer.window()
+            # Use padded_window() when early prediction is enabled (partial fill).
+            if not self.buffer.full:
+                window: Any = self.buffer.padded_window()
+            else:
+                window = self.buffer.window()
             if self.window_adapter is not None:
                 window = self.window_adapter(window)
             prediction = self.classifier.predict(window)
@@ -135,6 +144,8 @@ class InferencePipeline:
                     model_version=prediction.model_version,
                     latency_ms=prediction.latency_ms,
                     evidence=prediction.evidence,
+                    activity=prediction.activity,
+                    activity_probabilities=prediction.activity_probabilities,
                 )
             event = self.state_machine.update(prediction, pose)
             self.latest_prediction = prediction
@@ -197,6 +208,8 @@ class InferencePipeline:
                 model_version=prediction.model_version,
                 latency_ms=prediction.latency_ms,
                 evidence=prediction.evidence,
+                activity=prediction.activity,
+                activity_probabilities=prediction.activity_probabilities,
             )
         event = self.state_machine.update(prediction, final)
         self.latest_prediction = prediction
@@ -503,12 +516,22 @@ class InferencePipeline:
         state_text = event.state.value if event is not None else "WARMING_UP"
         fall_probability = prediction.fall_probability if prediction is not None else 0.0
         posture = prediction.posture.name if prediction is not None else "-"
+        activity_text = (
+            prediction.activity.name
+            if prediction is not None and prediction.activity is not None
+            else None
+        )
         color = (68, 211, 122)
         if event is not None and event.risk_level.value == "HIGH":
             color = (72, 72, 239)
         elif event is not None and event.risk_level.value == "MEDIUM":
             color = (66, 183, 245)
-        cv2.rectangle(canvas, (16, 16), (365, 105), (13, 20, 31), -1)
+        risk_score = event.metadata.get("risk_score") if event is not None else None
+        risk_text = f"Risk {float(risk_score):.0f}/100" if risk_score is not None else None
+        box_bottom = 105 + (25 if activity_text is not None else 0) + (
+            25 if risk_text is not None else 0
+        )
+        cv2.rectangle(canvas, (16, 16), (365, box_bottom), (13, 20, 31), -1)
         cv2.putText(
             canvas,
             f"STATE  {state_text}",
@@ -529,6 +552,30 @@ class InferencePipeline:
             1,
             cv2.LINE_AA,
         )
+        next_line = 112
+        if activity_text is not None:
+            cv2.putText(
+                canvas,
+                f"Activity {activity_text}",
+                (30, next_line),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.55,
+                (180, 220, 255),
+                1,
+                cv2.LINE_AA,
+            )
+            next_line += 25
+        if risk_text is not None:
+            cv2.putText(
+                canvas,
+                risk_text,
+                (30, next_line),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.55,
+                color,
+                1,
+                cv2.LINE_AA,
+            )
         return canvas
 
 
@@ -585,7 +632,7 @@ def _prepare_video_frame(
 
 
 def prediction_to_dict(prediction: Prediction) -> dict[str, Any]:
-    return {
+    result: dict[str, Any] = {
         "posture": prediction.posture.name,
         "posture_probabilities": {
             label.name: float(prediction.posture_probabilities[int(label)])
@@ -598,6 +645,15 @@ def prediction_to_dict(prediction: Prediction) -> dict[str, Any]:
         "latency_ms": float(prediction.latency_ms),
         "evidence": list(prediction.evidence),
     }
+    if prediction.activity is not None and prediction.activity_probabilities is not None:
+        result["activity"] = prediction.activity.name
+        result["activity_probabilities"] = {
+            label.name: float(probability)
+            for label, probability in zip(
+                ActivityLabel, prediction.activity_probabilities, strict=False
+            )
+        }
+    return result
 
 
 def event_to_dict(event: EventUpdate) -> dict[str, Any]:

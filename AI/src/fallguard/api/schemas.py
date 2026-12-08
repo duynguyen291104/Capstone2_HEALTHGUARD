@@ -74,6 +74,27 @@ class FeedbackRequest(BaseModel):
     reviewer: str | None = Field(default=None, max_length=128)
 
 
+class AcknowledgeRequest(BaseModel):
+    resolution: Literal["acknowledged", "false_alarm"] = "acknowledged"
+    by: str | None = Field(default=None, max_length=128)
+
+
+class LiveStartRequest(BaseModel):
+    source: str = Field(
+        min_length=1,
+        max_length=1024,
+        description="Camera index (e.g. '0'), an allowed demo video path, or a network URL.",
+    )
+    camera_id: str = Field(default="CAM-LIVE", min_length=1, max_length=128)
+    person_id: str | None = Field(default=None, max_length=128)
+    urfd_preview: bool = False
+    loop: bool = False
+    realtime: bool = Field(
+        default=True,
+        description="Pace a video file at its own frame rate; false replays as fast as possible.",
+    )
+
+
 class HealthResponse(BaseModel):
     status: Literal["ok", "degraded"]
     service: str
@@ -81,6 +102,7 @@ class HealthResponse(BaseModel):
     model_ready: bool
     fallback_model: bool
     database: str
+    database_backend: str | None = None
 
 
 class SkeletonPredictResponse(BaseModel):
@@ -100,6 +122,9 @@ class SkeletonPredictResponse(BaseModel):
     latency_ms: float
     evidence: list[str]
     timestamp_ms: int
+    # Activity recognition fields — None when model has no activity head
+    detected_activity: str | None = None
+    activity_probabilities: dict[str, float] | None = None
 
 
 class EventListResponse(BaseModel):

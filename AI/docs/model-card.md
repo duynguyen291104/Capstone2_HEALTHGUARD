@@ -41,3 +41,4 @@ cross-sequence rather than cross-subject evaluation.
 - acted public falls that do not represent frail or real emergency falls.
 
 Every alert should provide evidence and remain reviewable by a caregiver.
+

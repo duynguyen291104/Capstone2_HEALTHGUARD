@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import contextlib
+import json
 import logging
 import math
 import os
@@ -81,12 +83,14 @@ class TelegramNotifier:
         enabled: bool | None = None,
         timeout_seconds: float = 8.0,
         api_base_url: str = "https://api.telegram.org",
+        escalation_chat_ids: str | Sequence[str] | None = None,
     ) -> None:
         if timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be greater than zero")
 
         self._bot_token = bot_token.strip() if bot_token else ""
         self.chat_ids = _normalise_chat_ids(chat_ids)
+        self.escalation_chat_ids = _normalise_chat_ids(escalation_chat_ids)
         self.timeout_seconds = float(timeout_seconds)
         self.api_base_url = api_base_url.rstrip("/")
         self._requested_enabled = (
@@ -136,23 +140,40 @@ class TelegramNotifier:
             chat_ids,
             enabled=enabled,
             timeout_seconds=configured_timeout,
+            escalation_chat_ids=values.get("FALLGUARD_TELEGRAM_ESCALATION_CHAT_IDS"),
         )
 
     @property
     def enabled(self) -> bool:
         return bool(self._requested_enabled and self._bot_token and self.chat_ids)
 
+    @property
+    def all_chat_ids(self) -> tuple[str, ...]:
+        """Primary recipients followed by escalation contacts, without duplicates."""
+
+        return tuple(dict.fromkeys((*self.chat_ids, *self.escalation_chat_ids)))
+
+    def recipients(self, target: str) -> tuple[str, ...]:
+        """Resolve an escalation target; an empty secondary list falls back to primary."""
+
+        if target == "all":
+            return self.all_chat_ids
+        if target == "secondary":
+            return self.escalation_chat_ids or self.chat_ids
+        return self.chat_ids
+
     def notify(
         self,
         event: Mapping[str, Any],
         *,
         snapshot_jpeg: bytes | bytearray | memoryview | Path | None = None,
+        reply_markup: Mapping[str, Any] | None = None,
     ) -> TelegramNotificationResult:
         """Send a Vietnamese fall alert built from an event mapping."""
 
         caption = format_fall_alert(event)
         if snapshot_jpeg is None:
-            return self.send_text(caption)
+            return self.send_text(caption, reply_markup=reply_markup)
         try:
             jpeg_bytes = _read_jpeg(snapshot_jpeg)
         except (OSError, TypeError, ValueError) as error:
@@ -160,23 +181,73 @@ class TelegramNotifier:
                 "Cannot read the local fall snapshot; sending a text-only Telegram alert: %s",
                 _sanitise_error(error, self._bot_token),
             )
-            return self.send_text(caption)
-        return self.send_photo(jpeg_bytes, caption=caption)
+            return self.send_text(caption, reply_markup=reply_markup)
+        return self.send_photo(jpeg_bytes, caption=caption, reply_markup=reply_markup)
 
-    def send_text(self, text: str) -> TelegramNotificationResult:
+    def send_text(
+        self,
+        text: str,
+        *,
+        chat_ids: Sequence[str] | None = None,
+        reply_markup: Mapping[str, Any] | None = None,
+    ) -> TelegramNotificationResult:
         if not self.enabled:
             return self._disabled_result()
 
         message = str(text).strip()[:4096]
+        extra = _markup_field(reply_markup)
         deliveries = tuple(
             self._deliver(
                 chat_id,
                 "sendMessage",
-                data={"chat_id": chat_id, "text": message},
+                data={"chat_id": chat_id, "text": message, **extra},
             )
-            for chat_id in self.chat_ids
+            for chat_id in (self.chat_ids if chat_ids is None else chat_ids)
         )
         return TelegramNotificationResult(enabled=True, deliveries=deliveries)
+
+    def get_updates(self, offset: int | None = None) -> list[Mapping[str, Any]]:
+        """Fetch pending button presses (short poll); ``offset`` acknowledges older ones."""
+
+        if not self._bot_token:
+            return []
+        params: dict[str, Any] = {
+            "timeout": 0,
+            "allowed_updates": json.dumps(["callback_query"]),
+        }
+        if offset is not None:
+            params["offset"] = offset
+        try:
+            response = httpx.get(
+                f"{self.api_base_url}/bot{self._bot_token}/getUpdates",
+                params=params,
+                timeout=self.timeout_seconds,
+                headers={"User-Agent": "FallGuard-AI/0.1"},
+            )
+            body = _response_json(response)
+        except (httpx.HTTPError, OSError) as error:
+            LOGGER.warning(
+                "Telegram getUpdates failed: %s", _sanitise_error(error, self._bot_token)
+            )
+            return []
+        result = body.get("result")
+        if not response.is_success or not isinstance(result, list):
+            return []
+        return [item for item in result if isinstance(item, Mapping)]
+
+    def answer_callback_query(self, callback_query_id: str, text: str) -> bool:
+        if not self._bot_token or not callback_query_id:
+            return False
+        try:
+            response = httpx.post(
+                f"{self.api_base_url}/bot{self._bot_token}/answerCallbackQuery",
+                data={"callback_query_id": callback_query_id, "text": text[:200]},
+                timeout=self.timeout_seconds,
+                headers={"User-Agent": "FallGuard-AI/0.1"},
+            )
+            return bool(response.is_success)
+        except (httpx.HTTPError, OSError):
+            return False
 
     def send_photo(
         self,
@@ -184,6 +255,7 @@ class TelegramNotifier:
         *,
         caption: str,
         filename: str = "fallguard-event.jpg",
+        reply_markup: Mapping[str, Any] | None = None,
     ) -> TelegramNotificationResult:
         if not self.enabled:
             return self._disabled_result()
@@ -207,7 +279,11 @@ class TelegramNotifier:
             self._deliver(
                 chat_id,
                 "sendPhoto",
-                data={"chat_id": chat_id, "caption": str(caption).strip()[:1024]},
+                data={
+                    "chat_id": chat_id,
+                    "caption": str(caption).strip()[:1024],
+                    **_markup_field(reply_markup),
+                },
                 files={"photo": (filename, jpeg_bytes, "image/jpeg")},
             )
             for chat_id in self.chat_ids
@@ -345,6 +421,8 @@ def format_fall_alert(event: Mapping[str, Any]) -> str:
         "smoothed_fall_probability",
     )
     inactive = _event_value(event, details, "inactive_seconds")
+    risk_score = _event_value(event, details, "risk_score")
+    explanation = details.get("explanation") or event.get("explanation")
 
     lines = [
         "🚨 FALLGUARD – PHÁT HIỆN TÉ NGÃ",
@@ -361,6 +439,13 @@ def format_fall_alert(event: Mapping[str, Any]) -> str:
     inactive_text = _format_seconds(inactive)
     if inactive_text is not None:
         lines.append(f"Thời gian bất động: {inactive_text}")
+    with contextlib.suppress(TypeError, ValueError):
+        lines.append(f"Điểm rủi ro: {float(risk_score):.0f}/100")
+    if isinstance(explanation, Sequence) and not isinstance(explanation, (str, bytes)):
+        reasons = [_safe_field(item) for item in explanation[1:5] if str(item).strip()]
+        if reasons:
+            lines.append("Lý do:")
+            lines.extend(f"• {reason}" for reason in reasons)
     lines.extend(
         [
             f"Mã sự kiện: {_safe_field(event_id)}",
@@ -369,6 +454,96 @@ def format_fall_alert(event: Mapping[str, Any]) -> str:
         ]
     )
     return "\n".join(lines)
+
+
+def alert_keyboard(
+    event_id: str,
+    call_url: str | None = None,
+    *,
+    with_ack: bool = True,
+) -> dict[str, Any]:
+    """Inline buttons: stop escalation, and optionally open a one-tap video call.
+
+    A Telegram bot cannot place a video call itself, so the call button is a URL
+    button that opens the FallGuard call page (it must be a public https URL).
+    """
+
+    rows: list[list[dict[str, str]]] = []
+    if call_url:
+        rows.append([{"text": "📹 Gọi video", "url": call_url}])
+    if with_ack:
+        rows.append(
+            [
+                {"text": "✅ Đã kiểm tra", "callback_data": f"ack:{event_id}"},
+                {"text": "❌ Cảnh báo giả", "callback_data": f"false:{event_id}"},
+            ]
+        )
+    return {"inline_keyboard": rows}
+
+
+def parse_callback_data(data: str) -> tuple[str, str] | None:
+    """Split ``ack:<id>`` / ``false:<id>`` into (resolution, event_id)."""
+
+    action, separator, event_id = str(data).partition(":")
+    if not separator or not event_id.strip():
+        return None
+    resolution = {"ack": "acknowledged", "false": "false_alarm"}.get(action)
+    return (resolution, event_id.strip()) if resolution else None
+
+
+def format_escalation_message(
+    event: Mapping[str, Any],
+    *,
+    step: int,
+    elapsed_seconds: float,
+    target: str,
+) -> str:
+    """Reminder text for an unacknowledged confirmed fall."""
+
+    metadata = event.get("metadata")
+    details = metadata if isinstance(metadata, Mapping) else {}
+    event_id = _event_value(event, details, "event_id", default="Không có")
+    camera_id = _event_value(event, details, "camera_id", default="Không xác định")
+    person_id = _event_value(event, details, "person_id", default="Không xác định")
+    minutes, seconds = divmod(int(max(elapsed_seconds, 0)), 60)
+    lines = [
+        f"⏰ FALLGUARD – NHẮC LẠI LẦN {step}",
+        "",
+        f"Chưa ai xác nhận sự kiện sau {minutes:02d}:{seconds:02d}.",
+        f"Mã sự kiện: {_safe_field(event_id)}",
+        f"Camera: {_safe_field(camera_id)}",
+        f"Người: {_safe_field(person_id)}",
+    ]
+    risk_score = _event_value(event, details, "risk_score")
+    with contextlib.suppress(TypeError, ValueError):
+        lines.append(f"Điểm rủi ro: {float(risk_score):.0f}/100")
+    if target != "primary":
+        lines.append("Đã mở rộng thông báo tới người liên hệ dự phòng.")
+    lines.extend(["", "Hãy kiểm tra người được giám sát và bấm nút bên dưới."])
+    return "\n".join(lines)
+
+
+def format_resolution_message(
+    event_id: str,
+    resolution: str,
+    *,
+    by: str | None = None,
+) -> str:
+    """Notice that stops everyone from acting on an already handled alert."""
+
+    who = f" bởi {_safe_field(by)}" if by else ""
+    headline = {
+        "acknowledged": "✅ FALLGUARD – SỰ KIỆN ĐÃ ĐƯỢC XÁC NHẬN",
+        "false_alarm": "ℹ️ FALLGUARD – ĐÃ ĐÁNH DẤU CẢNH BÁO GIẢ",
+        "recovered": "✅ FALLGUARD – NGƯỜI ĐÃ TỰ ĐỨNG DẬY",
+    }.get(resolution, "FALLGUARD – SỰ KIỆN ĐÃ ĐƯỢC XỬ LÝ")
+    return f"{headline}\n\nMã sự kiện: {_safe_field(event_id)}\nXử lý{who}. Ngừng nhắc lại."
+
+
+def _markup_field(reply_markup: Mapping[str, Any] | None) -> dict[str, str]:
+    if not reply_markup:
+        return {}
+    return {"reply_markup": json.dumps(reply_markup, ensure_ascii=False)}
 
 
 def _normalise_chat_ids(chat_ids: str | Sequence[str] | None) -> tuple[str, ...]:

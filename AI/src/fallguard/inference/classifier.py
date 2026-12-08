@@ -5,7 +5,7 @@ from typing import Any, Protocol, runtime_checkable
 
 import numpy as np
 
-from fallguard.domain import PoseFrame, PostureLabel, Prediction
+from fallguard.domain import ActivityLabel, PoseFrame, PostureLabel, Prediction
 
 Window = Sequence[PoseFrame] | np.ndarray
 
@@ -106,12 +106,22 @@ class TorchTemporalClassifier:
             posture_probabilities = torch.softmax(posture_logits, dim=-1)[0]
             event_value = event_logits.reshape(-1)[0]
             fall_probability = torch.sigmoid(event_value)
+            # Activity head is optional; present only on FallGuard 2.0 models
+            raw_activity_logits = _unpack_activity_logits(output)
         latency_ms = (__import__("time").perf_counter() - started) * 1000.0
 
         probabilities = tuple(float(value) for value in posture_probabilities.cpu().tolist())
         if len(probabilities) != 3:
             raise ValueError(f"Expected three posture probabilities, got {len(probabilities)}")
         posture = PostureLabel(int(np.argmax(probabilities)))
+
+        activity: ActivityLabel | None = None
+        activity_probabilities: tuple[float, ...] | None = None
+        if raw_activity_logits is not None:
+            act_probs = torch.softmax(raw_activity_logits.reshape(-1), dim=-1)
+            activity_probabilities = tuple(float(v) for v in act_probs.cpu().tolist())
+            activity = ActivityLabel(int(np.argmax(activity_probabilities)))
+
         return Prediction(
             posture=posture,
             posture_probabilities=probabilities,
@@ -119,6 +129,8 @@ class TorchTemporalClassifier:
             timestamp_ms=_target_timestamp(window),
             model_version=self.model_version,
             latency_ms=latency_ms,
+            activity=activity,
+            activity_probabilities=activity_probabilities,
         )
 
     def metadata(self) -> dict[str, Any]:
@@ -151,6 +163,17 @@ def _unpack_model_output(output: Any) -> tuple[Any, Any]:
         event = output.get("event_logits", output.get("fall_logits"))
         if "posture_logits" in output and event is not None:
             return output["posture_logits"], event
-    if isinstance(output, (tuple, list)) and len(output) == 2:
+    if isinstance(output, (tuple, list)) and len(output) >= 2:
         return output[0], output[1]
     raise TypeError("Model must return posture_logits and event_logits")
+
+
+def _unpack_activity_logits(output: Any) -> Any | None:
+    """Return activity_logits tensor or None if the head is absent."""
+    if hasattr(output, "activity_logits"):
+        return output.activity_logits
+    if isinstance(output, dict):
+        return output.get("activity_logits")
+    if isinstance(output, (tuple, list)) and len(output) >= 3:
+        return output[2]
+    return None

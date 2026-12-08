@@ -9,7 +9,7 @@ import numpy as np
 import torch
 from torch import Tensor, nn
 
-from fallguard.domain.enums import PostureLabel
+from fallguard.domain.enums import ActivityLabel, PostureLabel
 from fallguard.domain.types import Prediction
 from fallguard.models.temporal import TemporalOutput, build_model
 
@@ -99,6 +99,10 @@ class TemporalPredictor:
             posture_logits, event_logits = unpack_temporal_output(output)
             posture_probabilities = torch.softmax(posture_logits, dim=-1)[0]
             fall_probability = torch.sigmoid(event_logits.reshape(-1))[0]
+            # Extract activity logits when the activity head is present
+            raw_activity_logits = getattr(output, "activity_logits", None)
+            if isinstance(output, (tuple, list)) and len(output) >= 3:
+                raw_activity_logits = output[2]
 
         if self.device.type == "cuda":
             torch.cuda.synchronize(self.device)
@@ -112,6 +116,14 @@ class TemporalPredictor:
                 f"but the model produced {len(probabilities)}"
             )
         posture = PostureLabel(int(np.argmax(probabilities)))
+
+        activity: ActivityLabel | None = None
+        activity_probabilities: tuple[float, ...] | None = None
+        if raw_activity_logits is not None:
+            act_probs = torch.softmax(raw_activity_logits.reshape(-1), dim=-1)
+            activity_probabilities = tuple(float(v) for v in act_probs.detach().cpu().tolist())
+            activity = ActivityLabel(int(np.argmax(activity_probabilities)))
+
         return Prediction(
             posture=posture,
             posture_probabilities=probabilities,
@@ -119,6 +131,8 @@ class TemporalPredictor:
             timestamp_ms=int(timestamp_ms),
             model_version=self.model_version,
             latency_ms=float(latency_ms),
+            activity=activity,
+            activity_probabilities=activity_probabilities,
         )
 
     def predict_batch(self, windows: np.ndarray | Tensor) -> tuple[Tensor, Tensor]:
@@ -146,6 +160,7 @@ class TemporalPredictor:
         return int(input_size)
 
     def metadata(self) -> dict[str, Any]:
+        num_activity_classes = getattr(self.model, "num_activity_classes", 0)
         return {
             "name": self.model_name,
             "version": self.model_version,
@@ -156,6 +171,12 @@ class TemporalPredictor:
             "architecture": getattr(self.model, "architecture", type(self.model).__name__),
             "input_size": self.input_size,
             "posture_classes": getattr(self.model, "posture_classes", 3),
+            "num_activity_classes": int(num_activity_classes),
+            "activity_classes": (
+                [label.name for label in ActivityLabel]
+                if num_activity_classes > 0
+                else []
+            ),
             "checkpoint": (str(self.checkpoint_path) if self.checkpoint_path is not None else None),
         }
 
@@ -181,8 +202,8 @@ def unpack_temporal_output(output: Any) -> tuple[Tensor, Tensor]:
         event = output.get("event_logits", output.get("fall_logits"))
         if isinstance(posture, Tensor) and isinstance(event, Tensor):
             return posture, event
-    if isinstance(output, (tuple, list)) and len(output) == 2:
-        posture, event = output
+    if isinstance(output, (tuple, list)) and len(output) >= 2:
+        posture, event = output[0], output[1]
         if isinstance(posture, Tensor) and isinstance(event, Tensor):
             return posture, event
     if hasattr(output, "posture_logits") and (

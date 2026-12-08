@@ -177,3 +177,4 @@ class MediaPipePoseEstimator:
         traceback: TracebackType | None,
     ) -> None:
         self.close()
+

@@ -12,7 +12,7 @@ import pandas as pd
 import requests
 
 from fallguard.data.download import DownloadResult, download_file, safe_extract_zip
-from fallguard.domain.enums import PostureLabel
+from fallguard.domain.enums import ActivityLabel, PostureLabel
 from fallguard.domain.types import SequenceRecord
 
 URFD_BASE_URL = "https://fenix.ur.edu.pl/~mkepski/ds/data"
@@ -569,3 +569,78 @@ def filter_feature_rows(
 ) -> pd.DataFrame:
     selected = {sequence_id.lower() for sequence_id in sequence_ids}
     return feature_rows.loc[feature_rows["sequence"].astype(str).isin(selected)].copy()
+
+
+def derive_activity_labels(
+    posture_labels: np.ndarray,
+    event_labels: np.ndarray,
+    sequence_id: str,
+    *,
+    velocity_norm: np.ndarray | None = None,
+    ignore_index: int = -100,
+) -> np.ndarray:
+    """Derive per-frame ActivityLabel pseudo-labels from posture and context.
+
+    Rules (applied in priority order):
+    - Frames with unknown posture (IGNORE_LABEL / -100) → ignore_index
+    - TRANSITION frame in a fall sequence → FALLING
+    - LYING frame in a fall sequence → LYING_STILL
+    - TRANSITION frame in an ADL sequence + velocity is high → BENDING
+    - TRANSITION frame in an ADL sequence + velocity is low → SITTING
+    - LYING frame in an ADL sequence → SITTING (deliberate lying treated as sit)
+    - UPRIGHT frame with significant velocity → WALKING
+    - UPRIGHT frame with low velocity → STANDING
+
+    ``velocity_norm`` is an optional per-frame scalar (L2 norm of hip velocity or
+    any representative body velocity). When absent, velocity-dependent rules fall
+    back to STANDING/BENDING.
+    """
+
+    posture = np.asarray(posture_labels, dtype=np.int64)
+    event = np.asarray(event_labels, dtype=np.int64)
+    n = len(posture)
+    if event.shape != (n,):
+        raise ValueError("posture_labels and event_labels must have the same length")
+    if velocity_norm is not None:
+        vel = np.asarray(velocity_norm, dtype=np.float32)
+        if vel.shape != (n,):
+            raise ValueError("velocity_norm must have the same length as posture_labels")
+    else:
+        vel = None
+
+    is_fall_sequence = sequence_id.lower().startswith("fall-")
+    activity = np.full(n, ignore_index, dtype=np.int64)
+
+    for i in range(n):
+        p = int(posture[i])
+        if p == IGNORE_LABEL or p < 0:
+            continue  # leave as ignore_index
+
+        speed = float(vel[i]) if vel is not None else 0.0
+        high_velocity = speed > 0.05  # empirical threshold on normalised skeleton
+
+        if p == int(PostureLabel.TRANSITION):
+            if is_fall_sequence and int(event[i]) == 1:
+                activity[i] = int(ActivityLabel.FALLING)
+            elif is_fall_sequence:
+                # Transition in fall sequence but before/after event window
+                activity[i] = int(ActivityLabel.BENDING)
+            elif high_velocity:
+                activity[i] = int(ActivityLabel.BENDING)
+            else:
+                activity[i] = int(ActivityLabel.SITTING)
+
+        elif p == int(PostureLabel.LYING):
+            if is_fall_sequence:
+                activity[i] = int(ActivityLabel.LYING_STILL)
+            else:
+                # Deliberate lying in ADL — map to SITTING to distinguish from fall
+                activity[i] = int(ActivityLabel.SITTING)
+
+        elif p == int(PostureLabel.UPRIGHT):
+            if high_velocity:
+                activity[i] = int(ActivityLabel.WALKING)
+            else:
+                activity[i] = int(ActivityLabel.STANDING)
+
+    return activity

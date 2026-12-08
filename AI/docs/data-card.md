@@ -53,3 +53,4 @@ All public falls are acted by healthy participants in controlled settings.
 Performance does not establish medical safety or real-world reliability for
 older adults. The system is an assistive research prototype, not a replacement
 for emergency services or human supervision.
+

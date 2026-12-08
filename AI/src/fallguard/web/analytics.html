@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>FallGuard AI · Analytics</title>
+    <link rel="stylesheet" href="/static/style.css">
+  </head>
+  <body>
+    <div class="ambient ambient-one"></div>
+    <div class="ambient ambient-two"></div>
+    <header class="topbar"></header>
+
+    <main class="page">
+      <div class="page-head">
+        <div class="row">
+          <div>
+            <p class="eyebrow">ANALYTICS</p>
+            <h1>Phân tích sự kiện</h1>
+            <p class="lede" id="rangeText">Số liệu và biểu đồ tính trực tiếp từ cơ sở dữ liệu.</p>
+          </div>
+          <div class="segmented" role="group" aria-label="Khoảng thời gian" id="range">
+            <button type="button" data-hours="24" aria-pressed="true">24 giờ</button>
+            <button type="button" data-hours="168" aria-pressed="false">7 ngày</button>
+            <button type="button" data-hours="720" aria-pressed="false">30 ngày</button>
+          </div>
+        </div>
+      </div>
+
+      <section class="kpis" id="kpis" aria-label="Chỉ số chính"></section>
+
+      <div class="grid cols-12-8" style="margin-bottom:16px">
+        <article class="card card-pad">
+          <h3 id="seriesTitle">Sự kiện theo thời gian</h3>
+          <p class="sub">Mỗi cột là một khoảng thời gian, chia theo mức rủi ro.</p>
+          <div id="chartSeries"></div>
+        </article>
+        <article class="card card-pad">
+          <h3>Phân bố mức rủi ro</h3>
+          <p class="sub">Tỉ lệ sự kiện theo mức nguy cơ.</p>
+          <div class="donut-wrap"><div id="chartRisk"></div><div id="legendRisk" class="legend" style="flex-direction:column"></div></div>
+        </article>
+      </div>
+
+      <div class="grid cols-3" style="margin-bottom:16px">
+        <article class="card card-pad">
+          <h3>Thời gian phản hồi</h3>
+          <p class="sub">Từ lúc báo động đến khi có người xác nhận.</p>
+          <div id="chartResponse"></div>
+        </article>
+        <article class="card card-pad">
+          <h3>Kết luận của người duyệt</h3>
+          <p class="sub">Ngã thật hay cảnh báo giả (theo phản hồi).</p>
+          <div class="donut-wrap"><div id="chartVerdict"></div><div id="legendVerdict" class="legend" style="flex-direction:column"></div></div>
+        </article>
+        <article class="card card-pad">
+          <h3>Cuộc gọi video</h3>
+          <p class="sub">Kết quả các cuộc gọi tới thiết bị tại nhà.</p>
+          <div id="chartCalls"></div>
+        </article>
+      </div>
+
+      <article class="card card-pad" style="margin-bottom:16px">
+        <h3>Sự kiện có điểm rủi ro cao nhất</h3>
+        <p class="sub">Nhấn vào một cột để mở chi tiết sự kiện.</p>
+        <div id="chartTop"></div>
+      </article>
+
+      <article class="card card-pad">
+        <h3>Nhận xét tự động</h3>
+        <ul class="factor-list" id="insights"></ul>
+        <p style="margin:16px 0 0"><a class="secondary-button" href="/ask" style="display:inline-block;text-decoration:none">Hỏi FallGuard về các số liệu này →</a></p>
+      </article>
+    </main>
+
+    <footer></footer>
+    <script src="/static/shell.js"></script>
+    <script src="/static/charts.js"></script>
+    <script src="/static/analytics.js"></script>
+  </body>
+</html>

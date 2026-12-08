@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <title>FallGuard AI · Thiết bị tại nhà</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <link rel="stylesheet" href="/static/call.css">
+  </head>
+  <body class="call-body">
+    <header class="topbar"></header>
+
+    <main class="home-stage">
+      <div style="justify-self:center"><span class="live-pill" id="homePill"><i></i><span id="homeStatus">Đang kết nối…</span></span></div>
+      <section class="home-card" id="armCard">
+        <span class="skeleton-glyph">🔔</span>
+        <h1>Sẵn sàng nhận cuộc gọi</h1>
+        <p>Giữ trang này mở trên máy tính bảng hoặc laptop đặt trong phòng. Khi có cảnh báo,
+          người chăm sóc có thể gọi video cho bạn.</p>
+        <p class="call-note">Camera và micro chỉ bật sau khi bạn bấm “Trả lời”. Cuộc gọi không được ghi lại.</p>
+        <button class="primary-button compact" id="armButton" type="button"><span>Bật chuông &amp; sẵn sàng</span><b>▶</b></button>
+        <label class="home-token hidden" id="tokenRow"><span>Mã thiết bị</span>
+          <input id="deviceToken" type="password" autocomplete="off" placeholder="FALLGUARD_HOME_DEVICE_TOKEN">
+        </label>
+      </section>
+
+      <section class="incoming hidden" id="incoming" role="alertdialog" aria-live="assertive">
+        <div class="ring-pulse"></div>
+        <h2>Cuộc gọi video đến</h2>
+        <p id="incomingDetail"></p>
+        <div class="call-bar">
+          <button class="primary-button compact" id="answerButton" type="button"><span>Trả lời</span><b>📞</b></button>
+          <button class="danger-button" id="declineButton" type="button">Từ chối</button>
+        </div>
+      </section>
+    </main>
+
+    <footer></footer>
+    <div id="toast" role="status" aria-live="polite"></div>
+    <script src="/static/shell.js"></script>
+    <script src="/static/home.js" defer></script>
+  </body>
+</html>

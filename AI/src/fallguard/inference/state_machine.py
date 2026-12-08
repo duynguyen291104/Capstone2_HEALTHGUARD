@@ -14,6 +14,7 @@ from fallguard.domain import (
     RiskLevel,
     SystemState,
 )
+from fallguard.inference.risk import ActivityContext, activity_context, assess_risk, pose_quality
 
 
 @dataclass(slots=True)
@@ -60,8 +61,10 @@ class FallStateMachine:
         self._confirmed_at_ms: int | None = None
         self._last_pose: _PoseObservation | None = None
         self._last_motion: float | None = None
+        self._pose_motion: float | None = None
         self._peak_probability = 0.0
         self._high_confidence_seen = False
+        self._last_pose_quality = 0.0
         self._evidence: list[str] = []
 
     @property
@@ -85,7 +88,8 @@ class FallStateMachine:
 
         previous_state = self.state
         self._last_timestamp_ms = timestamp_ms
-        self._update_ema(float(prediction.fall_probability))
+        self._last_pose_quality = pose_quality(pose)
+        self._update_ema(float(prediction.fall_probability), prediction)
         self._observe_pose(pose, candidate_active=self.state is not SystemState.NORMAL)
 
         if self.state is SystemState.NORMAL:
@@ -103,14 +107,30 @@ class FallStateMachine:
 
         return self._make_update(prediction, previous_state)
 
-    def _update_ema(self, probability: float) -> None:
+    def _context(self, prediction: Prediction) -> ActivityContext:
+        return activity_context(prediction, min_probability=self.config.activity_min_probability)
+
+    def _confirm_threshold(self, prediction: Prediction) -> float:
+        """Confirmation bar, raised slightly while the activity context is benign."""
+
+        threshold = self.config.confirm_fall_probability
+        if self.config.activity_aware and self._context(prediction).kind == "benign":
+            threshold = min(1.0, threshold + self.config.activity_confirm_penalty)
+        return threshold
+
+    def _extra_lying_seconds(self, prediction: Prediction) -> float:
+        if self.config.activity_aware and self._context(prediction).kind == "benign":
+            return self.config.activity_extra_lying_seconds
+        return 0.0
+
+    def _update_ema(self, probability: float, prediction: Prediction) -> None:
         if self.ema_probability is None:
             self.ema_probability = probability
         else:
             alpha = self.config.ema_alpha
             self.ema_probability = alpha * probability + (1.0 - alpha) * self.ema_probability
         self._peak_probability = max(self._peak_probability, self.ema_probability)
-        if self.ema_probability >= self.config.confirm_fall_probability:
+        if self.ema_probability >= self._confirm_threshold(prediction):
             self._high_confidence_seen = True
 
     def _handle_normal(self, prediction: Prediction, pose: PoseFrame | None) -> None:
@@ -164,9 +184,20 @@ class FallStateMachine:
 
         lying_seconds = self._elapsed_since(self._lying_since_ms, prediction.timestamp_ms)
         inactive_seconds = self.inactive_seconds
+        extra_lying = self._extra_lying_seconds(prediction)
+        required_lying = self.config.fallen_min_seconds + extra_lying
+        if (
+            extra_lying > 0.0
+            and self._high_confidence_seen
+            and self.config.fallen_min_seconds <= lying_seconds < required_lying
+            and inactive_seconds >= self.config.inactive_seconds
+        ):
+            self._add_evidence(
+                "Benign activity context: confirmation delayed until lying persists longer"
+            )
         if (
             self._high_confidence_seen
-            and lying_seconds >= self.config.fallen_min_seconds
+            and lying_seconds >= required_lying
             and inactive_seconds >= self.config.inactive_seconds
         ):
             self.state = SystemState.CONFIRMED_FALL
@@ -202,7 +233,7 @@ class FallStateMachine:
 
     def _observe_candidate(self, prediction: Prediction, pose: PoseFrame | None) -> None:
         self._peak_probability = max(self._peak_probability, self.ema_probability or 0.0)
-        if (self.ema_probability or 0.0) >= self.config.confirm_fall_probability:
+        if (self.ema_probability or 0.0) >= self._confirm_threshold(prediction):
             self._high_confidence_seen = True
         if prediction.posture is PostureLabel.LYING:
             if self._lying_since_ms is None:
@@ -211,8 +242,25 @@ class FallStateMachine:
         else:
             self._lying_since_ms = None
 
+    def _measure_motion(
+        self, previous: _PoseObservation | None, current: _PoseObservation
+    ) -> float | None:
+        """Median landmark displacement between two consecutive observations."""
+
+        if previous is None:
+            return None
+        gap_ms = current.timestamp_ms - previous.timestamp_ms
+        if gap_ms < 0 or gap_ms > self.max_pose_gap_ms:
+            return None
+        common = current.valid & previous.valid
+        if int(common.sum()) < 3:
+            return None
+        distances = np.linalg.norm(current.xyz[common] - previous.xyz[common], axis=1)
+        return float(np.median(distances))
+
     def _observe_pose(self, pose: PoseFrame | None, *, candidate_active: bool) -> None:
         if pose is None:
+            self._pose_motion = None
             self._last_motion = None
             self._last_pose = None
             if candidate_active:
@@ -220,12 +268,14 @@ class FallStateMachine:
             return
         current = _pose_observation(pose)
         if current is None:
+            self._pose_motion = None
             self._last_motion = None
             self._last_pose = None
             if candidate_active:
                 self._inactive_since_ms = None
             return
         previous = self._last_pose
+        self._pose_motion = self._measure_motion(previous, current)
         self._last_pose = current
         if not candidate_active or previous is None:
             self._last_motion = None
@@ -283,6 +333,20 @@ class FallStateMachine:
         }[self.state]
         lying_seconds = self._elapsed_since(self._lying_since_ms, prediction.timestamp_ms)
         upright_seconds = self._elapsed_since(self._upright_since_ms, prediction.timestamp_ms)
+        context = self._context(prediction)
+        candidate_active = self.state is not SystemState.NORMAL
+        assessment = assess_risk(
+            state=self.state,
+            fall_probability=(
+                self._peak_probability if candidate_active else float(self.ema_probability or 0.0)
+            ),
+            lying_seconds=lying_seconds,
+            inactive_seconds=self.inactive_seconds,
+            context=context,
+            quality=self._last_pose_quality,
+            config=self.config,
+            candidate_active=candidate_active,
+        )
         return EventUpdate(
             state=self.state,
             risk_level=risk,
@@ -297,9 +361,17 @@ class FallStateMachine:
                 "peak_fall_probability": float(self._peak_probability),
                 "posture": prediction.posture.name,
                 "motion": self._last_motion,
+                "pose_motion": (
+                    round(self._pose_motion, 5) if self._pose_motion is not None else None
+                ),
                 "lying_seconds": lying_seconds,
                 "upright_seconds": upright_seconds,
                 "confirmed_at_ms": self._confirmed_at_ms,
+                **assessment.to_dict(),
+                "pose_quality": round(self._last_pose_quality, 3),
+                "activity_context": context.kind,
+                "activity": context.label.name if context.label is not None else None,
+                "activity_probability": round(context.probability, 3),
                 "previous_state": previous_state.value,
                 "state_changed": previous_state is not self.state,
                 "just_confirmed": (

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>FallGuard AI · Event</title>
+    <link rel="stylesheet" href="/static/style.css">
+  </head>
+  <body>
+    <div class="ambient ambient-one"></div>
+    <div class="ambient ambient-two"></div>
+    <header class="topbar"></header>
+
+    <main class="page">
+      <div class="page-head">
+        <div class="row">
+          <div>
+            <p class="eyebrow">EVENT</p>
+            <h1 id="eventTitle" style="font-size:clamp(20px,3vw,30px);overflow-wrap:anywhere">Đang tải sự kiện…</h1>
+            <p class="lede" id="eventLede"></p>
+          </div>
+          <div id="actions" style="display:flex;gap:10px;flex-wrap:wrap"></div>
+        </div>
+      </div>
+
+      <section class="kpis" id="kpis" aria-label="Chỉ số sự kiện"></section>
+
+      <div class="grid cols-12-8" style="margin-bottom:16px">
+        <div class="grid">
+          <article class="card card-pad">
+            <h3>Diễn biến quanh cú ngã</h3>
+            <p class="sub">Xác suất ngã và điểm rủi ro theo thời gian, 0 s là lúc hệ thống xác nhận ngã.</p>
+            <div id="chartTimeline"></div>
+          </article>
+          <article class="card card-pad">
+            <h3>Người đó có di chuyển trước khi ngã không?</h3>
+            <p class="sub">Chuyển động của khung xương (độ dịch chuyển trung vị mỗi bước) trong 10 giây trước khi ngã bắt đầu.</p>
+            <div id="chartMotion"></div>
+            <div id="motionVerdict" class="verdict-box" style="margin-top:12px"></div>
+          </article>
+        </div>
+        <div class="grid">
+          <article class="card card-pad">
+            <h3>Vì sao có cảnh báo này?</h3>
+            <p class="sub" id="reasonSub"></p>
+            <ul class="factor-list" id="reasons"></ul>
+            <div id="chartFactors" style="margin-top:12px"></div>
+          </article>
+          <article class="card card-pad">
+            <h3>Thông tin</h3>
+            <dl class="meta-grid" id="meta"></dl>
+          </article>
+          <article class="card card-pad" id="snapshotCard" hidden>
+            <h3>Ảnh bằng chứng</h3>
+            <img class="snapshot" id="snapshot" alt="Ảnh bằng chứng của sự kiện">
+          </article>
+          <article class="card card-pad" id="callsCard" hidden>
+            <h3>Cuộc gọi video</h3>
+            <ul class="factor-list" id="calls"></ul>
+          </article>
+        </div>
+      </div>
+
+      <article class="card card-pad">
+        <h3>Hỏi FallGuard về sự kiện này</h3>
+        <p class="sub">Câu hỏi như “Vì sao cảnh báo này được kích hoạt?” sẽ tự hiểu là sự kiện đang xem.</p>
+        <div id="chat"></div>
+      </article>
+    </main>
+
+    <footer></footer>
+    <script src="/static/shell.js"></script>
+    <script src="/static/charts.js"></script>
+    <script src="/static/chat.js"></script>
+    <script src="/static/event.js"></script>
+  </body>
+</html>

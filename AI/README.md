@@ -247,6 +247,30 @@ chat, source hoặc commit. Xem hướng dẫn đầy đủ, cách thủ công, 
 quyền riêng tư và xử lý lỗi tại
 [Cảnh báo Telegram](docs/telegram-alerts.md).
 
+### FallGuard AI 2.1: rủi ro, leo thang và giám sát thời gian thực
+
+`configs/risk_v1.yaml` bật bốn chức năng mới; mọi cấu hình cũ giữ nguyên hành vi:
+
+```powershell
+fallguard serve --config configs/risk_v1.yaml --checkpoint artifacts/urfd_activity_v1/best.pt --open
+```
+
+- **Điểm rủi ro 0–100 kèm lý do** (xác suất ngã, thời gian nằm, bất động, hoạt động, chất lượng pose);
+- **Xác minh theo ngữ cảnh**: bối cảnh lành tính chỉ làm chậm xác nhận, không bao giờ chặn cảnh báo;
+- **Leo thang cảnh báo**: nhắc lại, mở rộng người nhận, nút Telegram, tự dừng khi người đứng dậy;
+- **Dashboard thời gian thực**: video + trạng thái qua WebSocket, nguồn là webcam hoặc video mẫu.
+
+- **Gọi video một chạm (WebRTC)**: bấm 📹 trên banner cảnh báo, thiết bị trong phòng (`/home`) đổ chuông, người ở nhà bấm Trả lời. Không ghi hình, không tự trả lời; camera/mic cần HTTPS ngoài localhost.
+
+- **Database PostgreSQL trong Docker** (`docker-compose.yml`, schema chuẩn hóa 9 bảng, Adminer để duyệt dữ liệu) và **Ask FallGuard**:
+  chatbot trong dashboard trả lời từ database thật ("Show me all high-risk events today", "Why was this alert triggered?",
+  "Was the person moving before the fall?", "Which event has not been acknowledged?", "Summarize the last 24 hours"),
+  kèm liên kết mở đúng sự kiện và biểu đồ; trang **Phân tích** (`/analytics`) và trang chi tiết sự kiện (`/event/<id>`).
+  Khởi chạy database: `.\scripts\db_up.ps1` (sau khi cài Docker Desktop và khởi động lại Windows một lần).
+  Chi tiết: [Database, Ask FallGuard và biểu đồ](docs/fallguard_ai_2/08_database_chat_vi.md).
+
+Báo cáo đầy đủ, số liệu đo thật và giới hạn: [Báo cáo nâng cấp chức năng](docs/fallguard_ai_2/06_feature_upgrade_report_vi.md) và [Gọi video một chạm](docs/fallguard_ai_2/07_video_call_vi.md).
+
 ### Bộ video demo web
 
 Chín video mẫu và catalog kết quả kỳ vọng đã được chuẩn bị trong
