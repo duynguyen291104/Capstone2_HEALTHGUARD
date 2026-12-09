@@ -1,6 +1,6 @@
 # Medication Care Module: phạm vi và hợp đồng tích hợp
 
-Tài liệu này chốt phạm vi phần việc quản lý chăm sóc và nhắc thuốc. Đây là hợp đồng chung giữa `FE` và `BE`; phần AI té ngã chỉ tích hợp qua định danh người cao tuổi.
+Tài liệu này chốt phạm vi phần việc quản lý chăm sóc và nhắc thuốc, là hợp đồng chung giữa `FE` và `BE`. Bản này hoạt động độc lập, không có module giám sát té ngã hay kết nối tới dịch vụ AI.
 
 ## 1. Phạm vi hiện tại
 
@@ -30,7 +30,7 @@ Giao diện tối thiểu vẫn cần các trang vận hành: đăng ký/đăng 
 
 - `users`, `care_groups`, `care_group_members` và `elder_profiles` là dữ liệu dùng chung.
 - Module nhắc thuốc sở hữu `caregiver_assignments`, `invitations`, `medication_schedules`, `dose_occurrences`, `dose_responses`, `notification_attempts` và `audit_logs`.
-- Module AI té ngã tham chiếu `elder_profiles.id`; không sao chép một hồ sơ người cao tuổi khác.
+- Các module được nhóm ghép thêm sau này có thể tham chiếu `elder_profiles.id`; không sao chép hồ sơ và phải giữ nguyên phân quyền chăm sóc.
 - `OWNER` và `CAREGIVER` là vai trò của ứng dụng trong `care_group_members`, không phải PostgreSQL role.
 - Trong phạm vi hiện tại, mỗi tài khoản chỉ thuộc một nhóm chăm sóc. Tài khoản tự tạo nhóm trở thành `OWNER`; tài khoản nhận lời mời trở thành `CAREGIVER`. Mọi truy vấn vẫn phải kiểm tra `care_group_id` và membership hiện tại.
 

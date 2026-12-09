@@ -1,25 +1,23 @@
-# Capstone2 HEALTHGUARD
+# Capstone2 HEALTHGUARD — Quản lý chăm sóc và nhắc thuốc
 
-## Chạy chung nhắc thuốc, OCR và AI té ngã — nhánh `confit-telegram`
+Bản này gồm quản lý nhóm chăm sóc, hồ sơ, phân quyền, lịch thuốc, OCR đọc đơn thuốc và Telegram nhắc thuốc. Phần này chạy độc lập; việc ghép module khác do thành viên phụ trách thực hiện sau.
+
+## Chạy nhanh
 
 ```powershell
-.\run-healthguard.cmd --with-ai --telegram-polling
+.\run-healthguard.cmd
 ```
 
-Mở `http://localhost:3000`, đăng nhập **chủ nhóm** → **Kết nối thông báo**.
-Liên kết Telegram một lần. Sau đó vào **Giám sát té ngã**, chọn một trong bốn mục;
-giao diện AI tự mở cho nhóm chăm sóc, không cần chọn người hay nhấn **Mở**.
-Cả lời nhắc thuốc và cảnh báo AI dùng **một bot**, gửi về Telegram đã liên kết của chủ nhóm đó.
-AI chạy ở `http://localhost:8010`; backend ở `8000`; frontend ở `3000`.
-Launcher tự cập nhật migration, chạy một receiver cho cả `/start` và nút phản hồi AI;
-không cần tunnel và không cần chạy thêm `fallguard telegram discover` hoặc một AI polling khác.
+Launcher tự cập nhật migration, chạy backend `8000`, frontend `3000`, worker nhắc thuốc và Telegram nếu đã cấu hình. Có `TELEGRAM_BOT_TOKEN` và `TELEGRAM_BOT_USERNAME` thì tự dùng polling, không cần HTTPS tunnel.
 
-Xem [hướng dẫn tích hợp Telegram, cấu hình và kiểm tra](docs/TELEGRAM_INTEGRATION.md).
-Xem [phạm vi ghép hai nhánh và kiểm tra quyền](docs/CONFIT_TELEGRAM_CARE_MERGE.md).
+```powershell
+.\run-healthguard.cmd --telegram-polling
+.\run-healthguard.cmd --local-only
+```
 
-Các mục bên dưới mô tả phần chăm sóc/nhắc thuốc gốc và cách chạy riêng khi phát triển.
+`--local-only` tắt gửi và nhận Telegram cho lượt chạy đó. Không dùng tham số `--with-ai` của bản cũ.
 
-Repository chung của nhóm HEALTHGUARD, gồm quản lý chăm sóc, nhắc uống thuốc, OCR đơn thuốc và FallGuard AI phát hiện té ngã. Nhánh `confit-telegram` tích hợp hai luồng thông báo trên cùng bot và tài khoản chủ nhóm.
+Xem [hướng dẫn Telegram nhắc thuốc](docs/TELEGRAM_INTEGRATION.md) và [phạm vi bàn giao](docs/CARE_HANDOFF.md).
 
 ## Phạm vi của module này
 
@@ -38,19 +36,19 @@ Repository chung của nhóm HEALTHGUARD, gồm quản lý chăm sóc, nhắc u�
 
 ## Kiến trúc
 
-```text
-FE (Next.js) ──HTTP + HttpOnly cookie──> BE (FastAPI)
-                                              │
-                                              ├── PostgreSQL
-                                              ├── Medication worker
-                                              └── Telegram Bot API (tùy chọn)
+```mermaid
+flowchart TD
+  Web["Web Next.js"] --> API["API FastAPI"]
+  API --> DB["PostgreSQL"]
+  Worker["Worker nhắc thuốc"] --> DB
+  Worker --> Telegram["Telegram nhắc thuốc"]
+  API --> Telegram
 ```
 
 | Thư mục | Nội dung |
 |---|---|
 | `FE` | Web Next.js bằng tiếng Việt |
 | `BE` | API FastAPI, migration Alembic, worker và test |
-| `AI` | FallGuard: phân tích camera/video, sự kiện, giao diện AI và adapter gửi cảnh báo qua backend |
 | `docs` | Phạm vi, hợp đồng API và tiêu chí nghiệm thu |
 
 ## Yêu cầu trên máy
@@ -71,7 +69,7 @@ Tại thư mục gốc, chỉ cần một cửa sổ PowerShell:
 .\run-healthguard.cmd
 ```
 
-Mở `http://localhost:3000`. Lệnh này chạy API, worker và frontend; tự thử Telegram nếu đã có cấu hình. Lỗi tunnel/Telegram không làm tắt các chức năng web. Giữ cửa sổ mở, nhấn Ctrl+C để dừng các tiến trình do launcher tạo. Nếu cổng đã có ứng dụng chạy, launcher báo lỗi; không tự tắt tiến trình khác.
+Mở `http://localhost:3000`. Lệnh này chạy API, worker và frontend; tự thử Telegram nếu đã có cấu hình. Telegram chưa cấu hình không làm tắt các chức năng web. Giữ cửa sổ mở, nhấn Ctrl+C để dừng các tiến trình do launcher tạo. Nếu cổng đã có ứng dụng chạy, launcher báo lỗi; không tự tắt tiến trình khác.
 
 Khi demo không cần Telegram hoặc không có mạng:
 

@@ -31,3 +31,8 @@ Thumbs.db
 *.pid
 uploads/
 
+# Local dependencies and runtime from the removed monitoring module.
+# Keep these out of Git without blocking future source integrations under AI/.
+/AI/.tools/
+/AI/runtime/
+

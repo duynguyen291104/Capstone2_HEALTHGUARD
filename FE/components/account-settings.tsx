@@ -93,7 +93,7 @@ export function AccountSettings() {
         {user?.current_group?.role === "OWNER" && <section className="settings-card">
           <header className="settings-heading"><BellRing size={22} aria-hidden="true" /><div><h2>Thông báo Telegram</h2></div></header>
           <p className="settings-status">{user?.telegram_linked ? "● Đã liên kết Telegram" : "○ Chưa liên kết Telegram"}</p>
-          <p className="settings-note">Nhận lời nhắc thuốc và cảnh báo té ngã của nhóm.</p>
+          <p className="settings-note">Nhận lời nhắc thuốc của nhóm.</p>
           <Link className="button button--secondary" href="/thong-bao">{user?.telegram_linked ? "Quản lý kết nối" : "Liên kết Telegram"}</Link>
         </section>}
       </aside>

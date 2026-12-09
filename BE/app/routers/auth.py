@@ -295,7 +295,7 @@ async def test_telegram_delivery(user: CurrentUser, context: OwnerCtx) -> Messag
     result = await telegram_client.send_message(
         chat_id=user.telegram_chat_id,
         text=(f"HealthGuard — TIN KIỂM TRA KẾT NỐI\nTài khoản: {user.full_name}\n"
-              "Đây là tin kiểm tra, không phải cảnh báo té ngã hoặc nhắc uống thuốc. "
+              "Đây là tin kiểm tra kết nối, không phải lời nhắc uống thuốc. "
               "Nếu bạn nhận được tin này, bot đã gửi được tới Telegram của tài khoản đang đăng nhập."),
     )
     if not result.delivered:

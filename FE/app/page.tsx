@@ -1,7 +1,6 @@
 import Link from "next/link";
-import { ArrowRight, ClipboardList, Pill } from "lucide-react";
+import { ArrowRight, BellRing, ClipboardList, Pill } from "lucide-react";
 import { Brand } from "@/components/brand";
-import { CareLandingDescription, CareLandingMonitoring } from "@/components/care-landing";
 
 export default function LandingPage() {
   return <main className="landing">
@@ -16,13 +15,13 @@ export default function LandingPage() {
       <div className="landing-intro">
         <span className="landing-tag">Chăm sóc tại nhà</span>
         <h1>Việc chăm sóc mỗi ngày, trong một nơi.</h1>
-        <CareLandingDescription />
+        <p>Theo dõi lịch thuốc và chia sẻ công việc chăm sóc trong cùng một nơi.</p>
         <Link className="button button--primary" href="/dang-nhap">Mở ứng dụng <ArrowRight size={17} aria-hidden="true" /></Link>
       </div>
       <section className="landing-features" aria-label="Các chức năng HealthGuard">
         <article><span className="feature-icon"><ClipboardList size={22} aria-hidden="true" /></span><h2>Hồ sơ chăm sóc</h2><p>Mời người chăm sóc, phân công và cấp quyền theo từng hồ sơ.</p></article>
         <article><span className="feature-icon feature-icon--blue"><Pill size={22} aria-hidden="true" /></span><h2>Lịch thuốc và OCR</h2><p>Đọc ảnh đơn để điền nháp, xác nhận từng lần uống và nhận nhắc khi đã liên kết Telegram.</p></article>
-        <CareLandingMonitoring />
+        <article><span className="feature-icon feature-icon--peach"><BellRing size={22} aria-hidden="true" /></span><h2>Nhắc thuốc qua Telegram</h2><p>Chủ nhóm liên kết Telegram để nhận lời nhắc và kiểm tra những lần uống chưa được xác nhận.</p></article>
       </section>
     </section>
     <footer className="landing-footer">Hệ thống hỗ trợ theo dõi; không thay thế chỉ định của bác sĩ hoặc dược sĩ.</footer>

@@ -1,4 +1,4 @@
-"""Actual migration on an isolated SQLite file; PostgreSQL SQL rendering is offline."""
+"""Care schema upgrades retain existing data and applied migration history."""
 
 from contextlib import redirect_stdout
 import io
@@ -39,18 +39,17 @@ def test_migration_upgrades_existing_data_without_destructive_recreation(
     command.upgrade(cfg, "head")
     with sqlite3.connect(database) as db:
         assert db.execute("SELECT email FROM users").fetchone()[0] == "existing@example.com"
-        assert db.execute("SELECT COUNT(*) FROM fallguard_deliveries").fetchone()[0] == 0
         assert "join_code_hash" in {row[1] for row in db.execute("PRAGMA table_info(care_groups)")}
         assert (
             db.execute("SELECT version_num FROM alembic_version").fetchone()[0]
             == "20261209_group_ai_workspace"
         )
         assert "archived_at" in {row[1] for row in db.execute("PRAGMA table_info(medication_schedules)")}
-        elder_column = next(row for row in db.execute("PRAGMA table_info(fallguard_deliveries)") if row[1] == "elder_id")
-        assert elder_column[3] == 0  # Group alerts do not require a profile.
+        tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        assert {"users", "care_groups", "elder_profiles", "medications", "medication_schedules", "dose_occurrences", "notification_attempts"} <= tables
 
 
-def test_postgres_migration_sql_contains_outbox_without_dropping_existing_tables(monkeypatch):
+def test_postgres_migration_sql_retains_care_schema_without_dropping_existing_tables(monkeypatch):
     monkeypatch.setattr(
         get_settings(), "database_url", "postgresql+asyncpg://fake:unused@localhost/fake"
     )
@@ -60,6 +59,6 @@ def test_postgres_migration_sql_contains_outbox_without_dropping_existing_tables
     with redirect_stdout(output):
         command.upgrade(cfg, "head", sql=True)
     sql = output.getvalue()
-    assert "CREATE TABLE fallguard_deliveries" in sql
-    assert "FOREIGN KEY(owner_user_id) REFERENCES users (id)" in sql
+    assert "CREATE TABLE medication_schedules" in sql
+    assert "CREATE TABLE notification_attempts" in sql
     assert "DROP TABLE" not in sql

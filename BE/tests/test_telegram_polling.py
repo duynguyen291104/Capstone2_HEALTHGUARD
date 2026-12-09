@@ -35,7 +35,7 @@ async def test_messages_and_callbacks_share_dispatch_and_failed_update_is_not_ac
 ):
     updates = [
         {"update_id": 10, "message": {"text": "/start example"}},
-        {"update_id": 11, "callback_query": {"data": "ack:FALL-TEST"}},
+        {"update_id": 11, "callback_query": {"data": "tg-link:example:signature"}},
     ]
     client = Provider([(200, {"ok": True, "result": [update]}) for update in updates])
     received = []

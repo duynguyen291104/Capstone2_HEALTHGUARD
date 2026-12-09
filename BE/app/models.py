@@ -15,7 +15,6 @@ from sqlalchemy import (
     Index,
     Integer,
     JSON,
-    LargeBinary,
     Numeric,
     String,
     Text,
@@ -407,22 +406,6 @@ class NotificationAttempt(Base):
     recipient: Mapped[User] = relationship()
 
 
-class FallAlert(Base):
-    __tablename__ = "fall_alerts"
-
-    id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    elder_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("elder_profiles.id", ondelete="CASCADE"), index=True)
-    source: Mapped[str] = mapped_column(String(10))
-    outcome: Mapped[str] = mapped_column(String(12), server_default="confirmed")
-    camera_name: Mapped[str | None] = mapped_column(String(80))
-    clip_ms: Mapped[int | None] = mapped_column(Integer)
-    snapshot: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
-    telegram_status: Mapped[str] = mapped_column(String(24), default="pending")
-    sent: Mapped[int] = mapped_column(Integer, default=0)
-    failed: Mapped[int] = mapped_column(Integer, default=0)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-
-
 class AuditLog(Base):
     __tablename__ = "audit_logs"
 
@@ -443,26 +426,3 @@ class AuditLog(Base):
 
     group: Mapped[CareGroup] = relationship()
     actor: Mapped[User | None] = relationship()
-
-
-class FallGuardDelivery(Base):
-    """Durable, per-owner fall alert outbox; never contains a bot token."""
-
-    __tablename__ = "fallguard_deliveries"
-    __table_args__ = (UniqueConstraint("event_id", "stage", "owner_user_id"),)
-
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    event_id: Mapped[str] = mapped_column(String(128), nullable=False)
-    stage: Mapped[str] = mapped_column(String(80), nullable=False)
-    owner_user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    elder_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("elder_profiles.id", ondelete="CASCADE"), nullable=True)
-    group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("care_groups.id", ondelete="CASCADE"), nullable=False)
-    text: Mapped[str] = mapped_column(Text, nullable=False)
-    photo: Mapped[bytes | None] = mapped_column(LargeBinary)
-    reply_markup: Mapped[dict | None] = mapped_column(JSON)
-    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    delivered: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    next_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    provider_message_id: Mapped[str | None] = mapped_column(String(64))
-    error: Mapped[str | None] = mapped_column(Text)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)

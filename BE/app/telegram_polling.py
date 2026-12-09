@@ -1,4 +1,4 @@
-"""The only getUpdates consumer for the shared medication/fall bot."""
+"""Receive account-link updates for the medication reminder bot."""
 
 import argparse
 import asyncio
@@ -74,7 +74,7 @@ async def poll_once(
     )
     if response.status_code == 409:
         raise RuntimeError(
-            "Telegram 409: bot đang có webhook hoặc polling khác. Dừng phiên AI/HealthGuard cũ rồi chạy lại một launcher duy nhất."
+            "Telegram 409: bot đang có webhook hoặc polling khác. Dừng phiên HealthGuard cũ rồi chạy lại một launcher duy nhất."
         )
     response.raise_for_status()
     body = response.json()
@@ -99,7 +99,7 @@ async def run(ready_file: Path):
         async with httpx.AsyncClient(timeout=35) as client:
             await initialise(client, token, settings.telegram_bot_username)
             ready_file.write_text("ready", encoding="ascii")
-            LOGGER.info("Telegram receiver ready: shared bot, message + callback_query")
+            LOGGER.info("Medication Telegram receiver ready: account linking and reminders")
             offset, failures = None, 0
             while True:
                 try:

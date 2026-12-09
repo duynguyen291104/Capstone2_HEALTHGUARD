@@ -177,11 +177,6 @@ export const eldersApi = {
     request<Elder>(`/elders/${id}`, { method: "PATCH", body }),
 };
 
-export const fallguardApi = {
-  openWorkspace: (section = "/") => request<{ url: string }>(`/fallguard-link?section=${encodeURIComponent(section)}`, { method: "POST" }),
-  createLink: (elderId: string, section = "/") => request<{ url: string }>(`/elders/${elderId}/fallguard-link?section=${encodeURIComponent(section)}`, { method: "POST" }),
-};
-
 export const careApi = {
   issueRoomCode: (password?: string) => request<{ code: string; expires_at: string }>("/care-groups/current/room-code", { method: "POST", body: { password } }),
   revokeRoomCode: () => request<void>("/care-groups/current/room-code", { method: "DELETE" }),

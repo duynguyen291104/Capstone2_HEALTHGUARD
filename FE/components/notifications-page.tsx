@@ -66,7 +66,7 @@ export function NotificationsPage() {
       <PageHeader
         eyebrow="Kênh nhận nhắc thuốc"
         title="Kết nối thông báo"
-        description={isOwner ? "Lời nhắc thuốc và cảnh báo té ngã qua Telegram chỉ gửi cho chủ nhóm." : "Xem lịch và xác nhận công việc trên web theo phân công của chủ nhóm."}
+        description={isOwner ? "Lời nhắc thuốc qua Telegram chỉ gửi cho chủ nhóm." : "Xem lịch và xác nhận công việc trên web theo phân công của chủ nhóm."}
       />
 
       {!isOwner ? (
@@ -88,7 +88,7 @@ export function NotificationsPage() {
         <div className="notification-connect-card__content">
           <h2>Telegram Bot</h2>
           <p>
-            Chủ nhóm chỉ cần liên kết một lần với bot HealthGuard để nhận lời nhắc thuốc và cảnh báo té ngã của nhóm.
+            Chủ nhóm chỉ cần liên kết một lần với bot HealthGuard để nhận lời nhắc thuốc của nhóm.
             Hệ thống gửi đến cuộc trò chuyện đã liên kết, không dùng số điện thoại trong hồ sơ.
             Mã chỉ dùng một lần và hết hạn sau 15 phút.
           </p>

@@ -168,17 +168,15 @@ async def test_delivery_probe_targets_authenticated_owner_and_reports_provider_f
     assert (await client.post("/api/v1/auth/telegram-test", headers=headers)).status_code == 403
 
 
-async def test_confirmed_transfer_routes_both_medication_and_fall_to_new_owner(
+async def test_confirmed_transfer_routes_medication_reminders_to_new_owner(
     client,
     db_factory,
     relink,
     monkeypatch,
 ):
-    from app.services import fallguard, scheduler
-    from test_shared_telegram import KEY, link_for, queue
+    from app.services import scheduler
 
     _, _, sent, _, headers, start, callback = relink
-    monkeypatch.setattr(get_settings(), "fallguard_service_key", KEY)
     await start()
     await callback(sent[-1]["reply_markup"]["inline_keyboard"][0][0]["callback_data"])
     sent.clear()
@@ -209,16 +207,10 @@ async def test_confirmed_transfer_routes_both_medication_and_fall_to_new_owner(
         },
     )
     assert schedule.status_code == 201, schedule.text
-    grant = await link_for(client, elder_id, headers)
-    assert (await queue(client, grant, event="FALL-AFTER-RELINK")).status_code == 200
     async with db_factory() as db:
         await scheduler.ensure_occurrences(db, datetime(2026, 10, 5, 0, 50, tzinfo=UTC))
         await scheduler.process_due_occurrences(db, datetime(2026, 10, 5, 1, 1, tzinfo=UTC))
         await scheduler.dispatch_notifications(db, datetime(2026, 10, 5, 1, 1, tzinfo=UTC))
-        await fallguard.dispatch_fallguard_notifications(
-            db, datetime.now(UTC) + timedelta(seconds=1)
-        )
-    assert len(sent) == 2
-    assert {message["chat_id"] for message in sent} == {"12345"}
+    assert len(sent) == 1
+    assert sent[0]["chat_id"] == "12345"
     assert "nhắc lịch thuốc" in sent[0]["text"]
-    assert "Fictional fall alert" in sent[1]["text"]

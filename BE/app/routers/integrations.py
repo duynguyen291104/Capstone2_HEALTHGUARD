@@ -1,4 +1,3 @@
-import httpx
 import secrets
 import re
 from typing import Annotated, Any
@@ -48,7 +47,7 @@ async def process_telegram_update(update: dict[str, Any], db: DbSession) -> Mess
                     and chat["id"] > 0 and sender.get("id") == chat["id"]):
                 return MessageOut(message="ignored")
             return MessageOut(message=await confirm_link(db, data, chat["id"], str(callback.get("id", ""))))
-        return await process_fallguard_callback(callback, update)
+        return MessageOut(message="ignored")
 
     message = update.get("message")
     if not isinstance(message, dict):
@@ -89,29 +88,3 @@ async def process_telegram_update(update: dict[str, Any], db: DbSession) -> Mess
     if not re.fullmatch(r"[A-Za-z0-9_-]{16,200}", raw_code):
         return MessageOut(message="invalid code")
     return MessageOut(message=await start_link(db, raw_code, chat_id))
-
-
-async def process_fallguard_callback(callback: dict, update: dict) -> MessageOut:
-    message, sender = callback.get("message"), callback.get("from")
-    chat = message.get("chat") if isinstance(message, dict) else None
-    data = callback.get("data")
-    if not (isinstance(chat, dict) and isinstance(sender, dict) and chat.get("type") == "private"
-            and isinstance(chat.get("id"), int) and chat["id"] > 0 and sender.get("id") == chat["id"]
-            and isinstance(data, str) and data.startswith(("ack:", "false:"))):
-        return MessageOut(message="ignored")
-    settings = get_settings()
-    handled = False
-    if settings.fallguard_service_key:
-        try:
-            async with httpx.AsyncClient(timeout=15, trust_env=False) as client:
-                response = await client.post(
-                    f"{settings.fallguard_base_url.rstrip('/')}/v1/integrations/telegram/update",
-                    headers={"X-HealthGuard-Service-Key": settings.fallguard_service_key}, json=update,
-                )
-            response.raise_for_status()
-            handled = response.json().get("handled") is True
-        except (httpx.HTTPError, ValueError):
-            # Do not acknowledge the provider update; it must be retried after AI recovers.
-            raise AppError(503, "AI_CALLBACK_UNAVAILABLE", "AI chưa sẵn sàng xử lý phản hồi Telegram.") from None
-    await telegram_client.answer_callback(str(callback.get("id", "")), "Đã ghi nhận." if handled else "Không có quyền hoặc sự kiện không còn chờ xử lý.")
-    return MessageOut(message="handled" if handled else "ignored")
