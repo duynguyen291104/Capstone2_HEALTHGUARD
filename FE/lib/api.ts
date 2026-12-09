@@ -20,6 +20,8 @@ type AuthResponse = {
     email: string;
     phone?: string | null;
     telegram_linked?: boolean;
+    telegram_delivery_configured?: boolean;
+    telegram_link_configured?: boolean;
   };
   groups: Array<{ id: string; name: string; role: "OWNER" | "CAREGIVER" }>;
   default_group_id: string | null;
@@ -163,18 +165,22 @@ export const authApi = {
     }),
   createTelegramLink: () =>
     request<TelegramLink>("/auth/telegram-link", { method: "POST" }),
+  testTelegram: () => request<{ message: string }>("/auth/telegram-test", { method: "POST" }),
   logout: () => request<void>("/auth/logout", { method: "POST" }),
 };
 
 export const eldersApi = {
   list: () => request<Elder[]>("/elders"),
-  create: (body: Omit<Elder, "id" | "group_id" | "is_active" | "can_view_medications" | "can_confirm_doses" | "can_view_diagnoses">) =>
+  create: (body: Omit<Elder, "id" | "group_id" | "is_active" | "can_view_medications" | "can_confirm_doses" | "can_view_diagnoses" | "diagnosed_conditions" | "current_medications_note"> & Partial<Pick<Elder, "diagnosed_conditions" | "current_medications_note">>) =>
     request<Elder>("/elders", { method: "POST", body }),
   update: (id: string, body: Partial<Omit<Elder, "id" | "group_id" | "is_active" | "can_view_medications" | "can_confirm_doses" | "can_view_diagnoses">>) =>
     request<Elder>(`/elders/${id}`, { method: "PATCH", body }),
 };
 
 export const careApi = {
+  issueRoomCode: (password?: string) => request<{ code: string; expires_at: string }>("/care-groups/current/room-code", { method: "POST", body: { password } }),
+  revokeRoomCode: () => request<void>("/care-groups/current/room-code", { method: "DELETE" }),
+  joinRoom: (code: string, password?: string) => request<{ id: string; name: string; role: "CAREGIVER" }>("/care-groups/join", { method: "POST", body: { code, password } }),
   createGroup: (name: string) =>
     request<{ id: string; name: string; role: "OWNER" }>("/care-groups", {
       method: "POST",
@@ -241,6 +247,8 @@ export const medicationApi = {
   ) => request<MedicationSchedule>(`/medication-schedules/${scheduleId}`, { method: "PATCH", body }),
   stop: (scheduleId: string) =>
     request<void>(`/medication-schedules/${scheduleId}`, { method: "DELETE" }),
+    archive: (elderId: string, scheduleIds: string[]) =>
+      request<void>(`/elders/${elderId}/medication-schedules/archive`, { method: "POST", body: { schedule_ids: scheduleIds } }),
 };
 
 export const dosesApi = {

@@ -33,10 +33,20 @@ Frontend gửi cookie phiên với `credentials: "include"` và tự gắn `X-Ca
 - `/tao-nhom`: tài khoản chưa thuộc nhóm tạo nhóm chăm sóc và trở thành chủ nhóm.
 - `/tham-gia?token=...`: tạo tài khoản người chăm sóc hoặc đăng nhập tài khoản chưa thuộc nhóm để nhận lời mời.
 - `/hom-nay`: các lần uống thuốc cần xử lý.
+- `/giam-sat`: tổng quan giám sát té ngã FallGuard AI.
+- `/giam-sat/hoi-dap`: hỏi FallGuard về sự kiện.
+- `/giam-sat/phan-tich`: biểu đồ và thống kê té ngã.
+- `/giam-sat/thiet-bi-tai-nha`: màn hình thiết bị nhận cuộc gọi.
 - `/nguoi-duoc-cham-soc`: quản lý hồ sơ người cao tuổi.
 - `/nguoi-cham-soc`: mời, phân công và cấp quyền cho người chăm sóc.
 - `/lich-thuoc`: thiết lập, sửa và ngừng lịch thuốc.
 - `/thong-bao`: liên kết Telegram để nhận nhắc thuốc.
+
+Bốn trang FallGuard là giao diện React native của HealthGuard, không dùng iframe.
+Frontend gọi API AI qua đường dẫn cùng nguồn `/api/fallguard/*`; Next.js chuyển tiếp
+request đến `FALLGUARD_INTERNAL_URL` (mặc định `http://127.0.0.1:8002`). Biến
+`NEXT_PUBLIC_FALLGUARD_URL` chỉ còn được dùng cho kết nối WebSocket thời gian thực.
+Hai dịch vụ phải cùng chạy để các trang giám sát có dữ liệu AI.
 
 Deep link từ Telegram dùng `/hom-nay?date=YYYY-MM-DD&occurrence=<uuid>` để mở đúng ngày và tự cuộn đến lần uống tương ứng.
 

@@ -1,6 +1,31 @@
-# Capstone2 HEALTHGUARD
+# Capstone2 HEALTHGUARD — Quản lý chăm sóc và nhắc thuốc
 
-Repository chung của nhóm HEALTHGUARD. Nhánh này triển khai module quản lý chăm sóc và nhắc uống thuốc cho người cao tuổi; thư mục `AI` dành cho phần phát hiện té ngã của thành viên khác.
+Bản này gồm quản lý nhóm chăm sóc, hồ sơ, phân quyền, lịch thuốc, OCR đọc đơn thuốc, Telegram nhắc thuốc và các màn hình FallGuard AI native trong HealthGuard.
+
+## Chạy nhanh
+
+```powershell
+.\run-healthguard.cmd
+```
+
+Launcher tự cập nhật migration, chạy backend `8000`, frontend `3000`, worker nhắc thuốc và Telegram nếu đã cấu hình. Có `TELEGRAM_BOT_TOKEN` và `TELEGRAM_BOT_USERNAME` thì tự dùng polling, không cần HTTPS tunnel.
+
+Trên Linux/macOS, chạy lệnh tương đương:
+
+```bash
+python3 run_local.py
+```
+
+Launcher cũng chạy API FallGuard AI tại `http://localhost:8002` và chỉ khởi động frontend sau khi endpoint `/health` của AI sẵn sàng. Giao diện duy nhất nằm tại các route `/giam-sat/*` của HealthGuard; các URL giao diện cũ trên cổng 8002 tự chuyển hướng về đó.
+
+```powershell
+.\run-healthguard.cmd --telegram-polling
+.\run-healthguard.cmd --local-only
+```
+
+`--local-only` tắt gửi và nhận Telegram cho lượt chạy đó. Không dùng tham số `--with-ai` của bản cũ.
+
+Xem [hướng dẫn Telegram nhắc thuốc](docs/TELEGRAM_INTEGRATION.md) và [phạm vi bàn giao](docs/CARE_HANDOFF.md).
 
 ## Phạm vi của module này
 
@@ -19,19 +44,19 @@ Repository chung của nhóm HEALTHGUARD. Nhánh này triển khai module quản
 
 ## Kiến trúc
 
-```text
-FE (Next.js) ──HTTP + HttpOnly cookie──> BE (FastAPI)
-                                              │
-                                              ├── PostgreSQL
-                                              ├── Medication worker
-                                              └── Telegram Bot API (tùy chọn)
+```mermaid
+flowchart TD
+  Web["Web Next.js"] --> API["API FastAPI"]
+  API --> DB["PostgreSQL"]
+  Worker["Worker nhắc thuốc"] --> DB
+  Worker --> Telegram["Telegram nhắc thuốc"]
+  API --> Telegram
 ```
 
 | Thư mục | Nội dung |
 |---|---|
 | `FE` | Web Next.js bằng tiếng Việt |
 | `BE` | API FastAPI, migration Alembic, worker và test |
-| `AI` | Phần AI té ngã của nhóm, nhánh này không sửa |
 | `docs` | Phạm vi, hợp đồng API và tiêu chí nghiệm thu |
 
 ## Yêu cầu trên máy
@@ -52,7 +77,7 @@ Tại thư mục gốc, chỉ cần một cửa sổ PowerShell:
 .\run-healthguard.cmd
 ```
 
-Mở `http://localhost:3000`. Lệnh này chạy API, worker và frontend; tự thử Telegram nếu đã có cấu hình. Lỗi tunnel/Telegram không làm tắt các chức năng web. Giữ cửa sổ mở, nhấn Ctrl+C để dừng các tiến trình do launcher tạo. Nếu cổng đã có ứng dụng chạy, launcher báo lỗi; không tự tắt tiến trình khác.
+Mở `http://localhost:3000`. Lệnh này chạy API, worker, FallGuard AI và frontend; tự thử Telegram nếu đã có cấu hình. Telegram chưa cấu hình không làm tắt các chức năng web. Giữ cửa sổ mở, nhấn Ctrl+C để dừng các tiến trình do launcher tạo. Nếu cổng đã có ứng dụng chạy, launcher báo lỗi; không tự tắt tiến trình khác.
 
 Khi demo không cần Telegram hoặc không có mạng:
 

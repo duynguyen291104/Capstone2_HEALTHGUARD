@@ -926,7 +926,7 @@ def serve(
     port: int | None = typer.Option(None, min=1, max=65535),
     open_browser: bool = typer.Option(False, "--open"),
 ) -> None:
-    """Start FastAPI, SQLite event history, alerts, and the dashboard."""
+    """Start the FallGuard API, event history, alerts, and live services."""
 
     import uvicorn
 
@@ -942,10 +942,13 @@ def serve(
     application = create_app(settings)
     bind_host = host or settings.api.host
     bind_port = port or settings.api.port
-    url = f"http://{bind_host}:{bind_port}"
-    console.print(f"[green]FallGuard dashboard:[/green] {url}")
+    display_host = "localhost" if bind_host in {"127.0.0.1", "::1"} else bind_host
+    api_url = f"http://{display_host}:{bind_port}"
+    healthguard_url = os.getenv("HEALTHGUARD_UI_URL", "http://localhost:3000").rstrip("/")
+    console.print(f"[green]FallGuard API:[/green] {api_url}")
+    console.print(f"[green]HealthGuard UI:[/green] {healthguard_url}/giam-sat")
     if open_browser:
-        threading.Timer(1.0, lambda: webbrowser.open(url)).start()
+        threading.Timer(1.0, lambda: webbrowser.open(f"{healthguard_url}/giam-sat")).start()
     uvicorn.run(application, host=bind_host, port=bind_port)
 
 

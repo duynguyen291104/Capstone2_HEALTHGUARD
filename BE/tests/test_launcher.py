@@ -55,11 +55,12 @@ def fake_main(monkeypatch, env=None):
     def launch(args, **kwargs):
         process = FakeProcess(pid=100 + len(launched))
         # Record only relevant environment values; never dump the host's secrets.
-        telegram_env = {key: kwargs.get("env", {}).get(key) for key in launcher.TELEGRAM_ENV_KEYS}
+        telegram_env = {key: kwargs.get("env", {}).get(key) for key in launcher.LOCAL_ONLY_ENV}
         launched.append((args, process, telegram_env))
         return process
     monkeypatch.setattr(launcher, "launch_process", launch)
-    monkeypatch.setattr(launcher, "wait_for_http", lambda url, label, processes: ready.append((url, label)))
+    monkeypatch.setattr(launcher, "wait_for_http", lambda url, label, processes, **kwargs: ready.append((url, label)))
+    monkeypatch.setattr(launcher, "upgrade_database", lambda child: None)
     monkeypatch.setattr(launcher, "stop_process", lambda process: stopped.append(process.pid))
     def interrupt(_):
         raise KeyboardInterrupt
@@ -122,20 +123,21 @@ def test_readiness_has_bounded_retry_and_does_not_announce_success(monkeypatch):
     assert now[0] == 2
 
 
-def test_missing_telegram_skips_ssh_checks_and_keeps_three_core_processes(monkeypatch, capsys):
+def test_missing_telegram_skips_ssh_checks_and_keeps_four_core_processes(monkeypatch, capsys):
     launched, checked, stopped, ready = fake_main(monkeypatch)
     def forbidden(*args, **kwargs):
         pytest.fail("Telegram must not be called without configuration")
     monkeypatch.setattr(launcher, "set_telegram_webhook", forbidden)
     assert launcher.main([]) == 0
-    assert len(launched) == 3
+    assert len(launched) == 4
     assert launcher.SSH not in checked
-    assert [label for _, label in ready] == ["Backend", "Frontend"]
-    assert stopped == [102, 101, 100]
+    assert [label for _, label in ready] == ["Backend", "FallGuard AI", "Frontend"]
+    assert stopped == [103, 102, 101, 100]
     output = capsys.readouterr().out
     assert "đã sẵn sàng" in output
     assert "Telegram chưa cấu hình" in output
-    assert launched[2][0][0] == "node.exe" and "npm.cmd" not in launched[2][0]
+    assert launched[2][0][0] == str(launcher.AI_PYTHON)
+    assert launched[3][0][0] == "node.exe" and "npm.cmd" not in launched[3][0]
 
 
 def test_local_only_disables_telegram_only_in_child_environment(monkeypatch):
@@ -144,8 +146,8 @@ def test_local_only_disables_telegram_only_in_child_environment(monkeypatch):
     original = {key: os.environ[key] for key in launcher.TELEGRAM_ENV_KEYS}
     launched, checked, _, _ = fake_main(monkeypatch, env=original)
     assert launcher.main(["--local-only"]) == 0
-    assert len(launched) == 3 and launcher.SSH not in checked
-    assert all(all(value == "" for value in item[2].values()) for item in launched)
+    assert len(launched) == 4 and launcher.SSH not in checked
+    assert all(item[2] == launcher.LOCAL_ONLY_ENV for item in launched)
     assert all(os.environ[key] == value for key, value in original.items())
 
 
@@ -156,8 +158,8 @@ def test_tunnel_or_webhook_failure_is_optional_and_does_not_leak_secrets(monkeyp
         raise RuntimeError("fictional-secret-token must not reach console")
     monkeypatch.setattr(launcher, "set_telegram_webhook", fail)
     assert launcher.main([]) == 0
-    assert len(launched) == 4
-    assert stopped == [103, 102, 101, 100]
+    assert len(launched) == 5
+    assert stopped == [104, 103, 102, 101, 100]
     output = capsys.readouterr().out
     assert "Web/API/worker vẫn chạy" in output and "đã sẵn sàng" in output
     assert "fictional-secret-token" not in output
@@ -165,13 +167,13 @@ def test_tunnel_or_webhook_failure_is_optional_and_does_not_leak_secrets(monkeyp
 
 def test_frontend_startup_failure_cleans_up_without_ready_message(monkeypatch, capsys):
     launched, _, stopped, _ = fake_main(monkeypatch)
-    def fail_frontend(url, label, processes):
+    def fail_frontend(url, label, processes, **kwargs):
         if label == "Frontend":
             raise RuntimeError("Frontend not ready")
     monkeypatch.setattr(launcher, "wait_for_http", fail_frontend)
     with pytest.raises(RuntimeError, match="Frontend not ready"):
         launcher.main([])
-    assert len(launched) == 3 and stopped == [102, 101, 100]
+    assert len(launched) == 4 and stopped == [103, 102, 101, 100]
     assert "đã sẵn sàng" not in capsys.readouterr().out
 
 
@@ -187,7 +189,7 @@ def test_tunnel_exit_after_ready_does_not_stop_core_services(monkeypatch, capsys
     output = capsys.readouterr().out
     assert "đã sẵn sàng" in output
     assert "tunnel Telegram đã dừng" in output
-    assert stopped == [103, 102, 101, 100]
+    assert stopped == [104, 103, 102, 101, 100]
 
 
 def test_occupied_port_fails_before_starting_any_process(monkeypatch):
@@ -235,3 +237,24 @@ def test_spawn_uses_new_process_group_for_managed_shutdown(monkeypatch):
     monkeypatch.setattr(launcher.subprocess, "Popen", lambda args, **kwargs: flags.append(kwargs.get("creationflags")))
     launcher.launch_process(["fictional-child.exe"])
     assert flags == [subprocess.CREATE_NEW_PROCESS_GROUP]
+
+
+@pytest.mark.parametrize("arguments", [[], ["--telegram-polling"]])
+def test_care_launcher_starts_its_own_telegram_receiver_without_other_services(monkeypatch, arguments):
+    env = {"TELEGRAM_BOT_TOKEN": "fictional-token", "TELEGRAM_BOT_USERNAME": "fictional_bot"}
+    launched, checked, stopped, ready = fake_main(monkeypatch, env=env)
+    ports, migrations, receivers = [], [], []
+    monkeypatch.setattr(launcher, "require_free_port", ports.append)
+    monkeypatch.setattr(launcher, "upgrade_database", lambda child: migrations.append(True))
+    monkeypatch.setattr(launcher, "wait_for_receiver", lambda path, core: receivers.append(True))
+    assert launcher.main(arguments) == 0
+    assert ports == [8000, 8002, 3000]
+    assert migrations == [True] and receivers == [True]
+    assert len(launched) == 5
+    assert launched[0][0][3] == "app.main:app"
+    assert launched[1][0][2] == "app.worker"
+    assert launched[2][0][2:4] == ["fallguard.cli", "serve"]
+    assert launched[4][0][2] == "app.telegram_polling"
+    assert launcher.SSH not in checked
+    assert [label for _, label in ready] == ["Backend", "FallGuard AI", "Frontend"]
+    assert stopped == [104, 103, 102, 101, 100]

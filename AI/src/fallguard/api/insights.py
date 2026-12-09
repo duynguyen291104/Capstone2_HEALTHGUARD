@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
 from fallguard.analysis import insights
+from fallguard.api.healthguard_ui import healthguard_ui
 from fallguard.chat import ChatEngine
 from fallguard.chat.engine import MAX_MESSAGE_CHARS
 from fallguard.db.store import SqlStore
@@ -25,23 +25,24 @@ def register_insight_routes(
     application: FastAPI,
     *,
     store: SqlStore,
-    web_dir: Path,
 ) -> None:
     engine = ChatEngine(store)
 
     # -- pages -----------------------------------------------------------------------
     @application.get("/ask", include_in_schema=False)
-    def ask_page() -> FileResponse:
-        return FileResponse(web_dir / "ask.html", media_type="text/html")
+    def ask_page() -> RedirectResponse:
+        return RedirectResponse(healthguard_ui("/giam-sat/hoi-dap"), status_code=307)
 
     @application.get("/analytics", include_in_schema=False)
-    def analytics_page() -> FileResponse:
-        return FileResponse(web_dir / "analytics.html", media_type="text/html")
+    def analytics_page() -> RedirectResponse:
+        return RedirectResponse(healthguard_ui("/giam-sat/phan-tich"), status_code=307)
 
     @application.get("/event/{event_id}", include_in_schema=False)
-    def event_page(event_id: str) -> FileResponse:
-        del event_id  # the page reads the id from its URL and calls the timeline API
-        return FileResponse(web_dir / "event.html", media_type="text/html")
+    def event_page(event_id: str) -> RedirectResponse:
+        return RedirectResponse(
+            healthguard_ui("/giam-sat/phan-tich", event_id=event_id),
+            status_code=307,
+        )
 
     # -- API --------------------------------------------------------------------------
     @application.post("/v1/chat", tags=["chat"])

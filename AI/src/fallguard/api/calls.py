@@ -21,12 +21,11 @@ import logging
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
 from fallguard.calls import (
@@ -39,6 +38,7 @@ from fallguard.calls import (
     TokenError,
     UnknownCall,
 )
+from fallguard.api.healthguard_ui import healthguard_ui
 from fallguard.calls.rooms import MAX_SIGNAL_BYTES, RELAYED
 from fallguard.config import AppConfig
 from fallguard.live import EventHub
@@ -89,7 +89,6 @@ def register_call_routes(
     hub: EventHub,
     alerts: Any,
     security: CallSecurity,
-    web_dir: Path,
 ) -> None:
     calls_config = settings.calls
 
@@ -159,13 +158,15 @@ def register_call_routes(
 
     # -- pages -----------------------------------------------------------------------
     @application.get("/call/{call_id}", include_in_schema=False)
-    def call_page(call_id: str) -> FileResponse:
-        del call_id  # the page reads the id and token from its URL
-        return FileResponse(web_dir / "call.html", media_type="text/html")
+    def call_page(call_id: str) -> RedirectResponse:
+        return RedirectResponse(
+            healthguard_ui("/giam-sat/thiet-bi-tai-nha", call_id=call_id),
+            status_code=307,
+        )
 
     @application.get("/home", include_in_schema=False)
-    def home_page() -> FileResponse:
-        return FileResponse(web_dir / "home.html", media_type="text/html")
+    def home_page() -> RedirectResponse:
+        return RedirectResponse(healthguard_ui("/giam-sat/thiet-bi-tai-nha"), status_code=307)
 
     # -- REST ------------------------------------------------------------------------
     @application.get("/v1/calls/status", tags=["calls"])

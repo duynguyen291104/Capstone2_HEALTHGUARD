@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Check, FileScan, Plus, Trash2 } from "lucide-react";
 import { Button, ErrorNotice, Field, SelectField, SuccessNotice, TextareaField } from "@/components/ui";
 import { getErrorMessage, medicationApi } from "@/lib/api";
-import { createReviewMedication, duplicateReviewSchedule, endDateForDuration, reviewFieldHint, scheduleFromReview, validateReviewMedication, weekDays, type ReviewMedication } from "@/lib/prescription-review";
+import { createReviewMedication, duplicateReviewSchedule, endDateForDuration, missingPeriodTimes, reviewFieldHint, scheduleFromReview, validateReviewMedication, weekDays, type ReviewMedication } from "@/lib/prescription-review";
 import type { CareGroupMember, MedicationSchedule, PrescriptionOcrResult } from "@/lib/types";
 import { createRequestKey } from "@/lib/workflow";
 
@@ -32,6 +32,7 @@ export function PrescriptionImport({ elderId, elderName, caregivers, onSaved, on
   const [savedSlots, setSavedSlots] = useState<string[]>([]);
   const [success, setSuccess] = useState("");
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [periodHours, setPeriodHours] = useState<Record<string, string>>({});
   const readVersion = useRef(0);
   const saveInProgress = useRef(false);
 
@@ -51,6 +52,7 @@ export function PrescriptionImport({ elderId, elderName, caregivers, onSaved, on
   function selectFile(next: File | null) {
     if (rows.length && !window.confirm("Đổi ảnh sẽ bỏ các bản nháp chưa lưu. Tiếp tục?")) return;
     readVersion.current += 1;
+    setPeriodHours({});
     setError(""); setSuccess(""); setResult(null); setRows([]); setSavedSlots([]); setReviewed(false); setConsent(false); setPreview("");
     if (next && (!['image/jpeg', 'image/png'].includes(next.type) || next.size > 5 * 1024 * 1024 || !next.size)) {
       setFile(null); setError("Hãy chọn ảnh JPG/PNG có dung lượng không quá 5 MB."); return;
@@ -93,6 +95,19 @@ export function PrescriptionImport({ elderId, elderName, caregivers, onSaved, on
   }
 
   const reviewHint = reviewFieldHint;
+  const periodTargets = missingPeriodTimes(rows);
+
+  function applyPeriodHour(period: string) {
+    const time = periodHours[period];
+    const targets = periodTargets.get(period);
+    if (!time || !targets || saving || savedSlots.length) return;
+    setRows(current => current.map(row => ({
+      ...row,
+      administrations: row.administrations.map(slot => targets.has(slot.id) && !slot.time ? { ...slot, time } : slot),
+      editedFields: [...row.editedFields, ...row.administrations.filter(slot => targets.has(slot.id)).map(slot => `slot-${slot.id}:time_of_day`)],
+    })));
+    setError(""); setReviewed(false);
+  }
 
   async function saveAll(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -161,6 +176,10 @@ export function PrescriptionImport({ elderId, elderName, caregivers, onSaved, on
           {!rows.length && <p>Chưa tách được thuốc. Bấm “Thêm thuốc” để nhập trực tiếp từ ảnh gốc, hoặc chọn ảnh rõ hơn.</p>}
           <form onSubmit={saveAll} className="ocr-batch-form">
             {rows.length > 0 && <div className="ocr-shared-settings"><h3>Thiết lập lịch do bạn chọn</h3><p>Ngày bắt đầu và người phụ trách áp dụng cho các thuốc đang chọn.</p><div className="field-pair"><Field label="Ngày bắt đầu *" name="ocr-start-date" type="date" required value={startDate} disabled={saving || savedSlots.length > 0} onChange={event => { setStartDate(event.target.value); setReviewed(false); }} /><SelectField label="Người phụ trách" value={caregiverId} disabled={saving || savedSlots.length > 0} onChange={event => { setCaregiverId(event.target.value); setReviewed(false); }}><option value="">Chưa chỉ định</option>{caregivers.map(caregiver => <option key={caregiver.user_id} value={caregiver.user_id}>{caregiver.full_name}</option>)}</SelectField></div></div>}
+            {!savedSlots.length && Array.from(periodTargets, ([period, ids]) => ids.size > 1 && <div key={period} className="ocr-shared-settings">
+              <Field type="time" name={`shared-hour-${period}`} label={`Giờ nhắc chung buổi ${period.toLowerCase()}`} disabled={saving} value={periodHours[period] ?? ""} onChange={event => setPeriodHours(current => ({ ...current, [period]: event.target.value }))} />
+              <Button type="button" variant="secondary" disabled={saving || !periodHours[period]} onClick={() => applyPeriodHour(period)}>Điền giờ cho {ids.size} thuốc buổi {period.toLowerCase()}</Button>
+            </div>)}
             {rows.map((row, index) => {
               const hasSaved = row.administrations.some(slot => savedSlots.includes(slot.id));
               const allSaved = row.administrations.every(slot => savedSlots.includes(slot.id));

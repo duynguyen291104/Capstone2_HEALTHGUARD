@@ -407,15 +407,14 @@ def test_default_ice_config_contacts_no_third_party(env: Any) -> None:
     assert ice.json() == {"iceServers": []}
 
 
-def test_pages_are_served(env: Any) -> None:
-    e = env(client=REMOTE)  # pages carry no secrets; tokens live in the URL fragment
-    home = e.client.get("/home")
-    page = e.client.get("/call/abc123")
-    assert home.status_code == page.status_code == 200
-    assert "Sẵn sàng nhận cuộc gọi" in home.text and 'id="remoteVideo"' in page.text
-    assert 'name="referrer" content="no-referrer"' in page.text
-    for asset in ("call.js", "home.js", "call.css"):
-        assert e.client.get(f"/static/{asset}").status_code == 200
+def test_legacy_pages_redirect_to_healthguard(env: Any) -> None:
+    e = env(client=REMOTE)
+    home = e.client.get("/home", follow_redirects=False)
+    page = e.client.get("/call/abc123", follow_redirects=False)
+    assert home.status_code == page.status_code == 307
+    assert home.headers["location"] == "http://localhost:3000/giam-sat/thiet-bi-tai-nha"
+    assert page.headers["location"] == "http://localhost:3000/giam-sat/thiet-bi-tai-nha?call=abc123"
+    assert e.client.get("/static/call.js").status_code == 404
 
 
 # --------------------------------------------------------------- WebSocket signalling
@@ -740,7 +739,9 @@ def test_remote_caregiver_can_follow_the_telegram_link_end_to_end(env: Any) -> N
     call_id = created["call"]["call_id"]
     path, _, fragment = created["caregiver_url"].partition("#t=")
     assert path == f"/call/{call_id}"
-    assert e.client.get(path).status_code == 200  # the page itself; the token stays in the fragment
+    page = e.client.get(path, follow_redirects=False)
+    assert page.status_code == 307  # the join token remains in the browser fragment
+    assert page.headers["location"].endswith(f"/giam-sat/thiet-bi-tai-nha?call={call_id}")
     e.manager.signer.verify(fragment, kind="join", subject=call_id, roles=("caregiver",))
 
 

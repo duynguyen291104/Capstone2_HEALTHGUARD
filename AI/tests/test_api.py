@@ -63,9 +63,9 @@ def test_health_model_dashboard_and_skeleton_validation(tmp_path: Path) -> None:
         assert model["outputs"] == ["posture", "fall_probability"]
         assert model["causal"] is True
 
-        dashboard = client.get("/")
-        assert dashboard.status_code == 200
-        assert "FallGuard AI" in dashboard.text
+        dashboard = client.get("/", follow_redirects=False)
+        assert dashboard.status_code == 307
+        assert dashboard.headers["location"] == "http://localhost:3000/giam-sat"
 
         response = client.post("/v1/predict/skeleton", json=skeleton_payload())
         assert response.status_code == 200

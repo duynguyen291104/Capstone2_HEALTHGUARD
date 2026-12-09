@@ -96,7 +96,7 @@ live:
 
 api:
   host: 127.0.0.1
-  port: 8000
+  port: 8002
   max_upload_mb: 250
   cors_origins: []
 

@@ -80,14 +80,18 @@ export function SelectField({
   label,
   id,
   children,
+  error,
   ...props
-}: React.SelectHTMLAttributes<HTMLSelectElement> & { label: string }) {
+}: React.SelectHTMLAttributes<HTMLSelectElement> & { label: string; error?: string }) {
+  const fieldId = id ?? props.name;
+  const helpId = fieldId ? `${fieldId}-help` : undefined;
   return (
-    <label className="field" htmlFor={id}>
+    <label className="field" htmlFor={fieldId}>
       <span className="field__label">{label}</span>
-      <select id={id} className="field__control field__select" {...props}>
+      <select id={fieldId} className={`field__control field__select ${error ? "field__control--error" : ""}`} aria-invalid={Boolean(error)} aria-describedby={error ? helpId : undefined} {...props}>
         {children}
       </select>
+      {error ? <span id={helpId} className="field__error">{error}</span> : null}
     </label>
   );
 }
@@ -96,20 +100,23 @@ export function TextareaField({
   label,
   id,
   hint,
+  error,
   className = "",
   ...props
-}: React.TextareaHTMLAttributes<HTMLTextAreaElement> & { label: string; hint?: string }) {
-  const helpId = id ? `${id}-help` : undefined;
+}: React.TextareaHTMLAttributes<HTMLTextAreaElement> & { label: string; hint?: string; error?: string }) {
+  const fieldId = id ?? props.name;
+  const helpId = fieldId ? `${fieldId}-help` : undefined;
   return (
-    <label className={`field ${className}`} htmlFor={id}>
+    <label className={`field ${className}`} htmlFor={fieldId}>
       <span className="field__label">{label}</span>
       <textarea
-        id={id}
-        className="field__control field__textarea"
-        aria-describedby={hint ? helpId : undefined}
+        id={fieldId}
+        className={`field__control field__textarea ${error ? "field__control--error" : ""}`}
+        aria-invalid={Boolean(error)}
+        aria-describedby={hint || error ? helpId : undefined}
         {...props}
       />
-      {hint ? <span id={helpId} className="field__hint">{hint}</span> : null}
+      {hint || error ? <span id={helpId} className={error ? "field__error" : "field__hint"}>{error ?? hint}</span> : null}
     </label>
   );
 }

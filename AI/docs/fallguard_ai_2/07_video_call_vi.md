@@ -74,17 +74,16 @@ API của dự án chưa có đăng nhập, mà cuộc gọi lại mở camera v
 | `calls/tokens.py` | Token ký HMAC-SHA256, có loại, chủ thể, vai trò, hạn dùng |
 | `calls/manager.py` | Máy trạng thái cuộc gọi, timeout đổ chuông và thời lượng tối đa, nhật ký |
 | `calls/rooms.py` | Phòng WebSocket hai vai trò và kênh thiết bị, gửi tin an toàn giữa các thread |
-| `api/calls.py` | Route REST, WebSocket tín hiệu, WebSocket thiết bị, trang `/call/{id}` và `/home` |
-| `web/call.html`, `assets/call.js`, `assets/call.css` | Trang cuộc gọi (người chăm sóc và người ở nhà) |
-| `web/home.html`, `assets/home.js` | Trang thiết bị trong phòng: chuông, Trả lời, Từ chối |
+| `api/calls.py` | Route REST, WebSocket tín hiệu, WebSocket thiết bị; `/call/{id}` và `/home` chuyển hướng về HealthGuard |
+| `../FE/components/fallguard/home-device-page.tsx` | Trang cuộc gọi và thiết bị trong phòng native trong HealthGuard |
 | `api/store.py` | Bảng `calls` (tạo tự động, không cần migrate thủ công) |
 | `notifications/alerts.py`, `telegram.py` | Nút 📹 dạng URL, tin "cuộc gọi không được trả lời" |
-| `web/index.html`, `app.js` | Nút Gọi video trên banner cảnh báo, trạng thái cuộc gọi, nhật ký, số thiết bị online |
+| `../FE/components/fallguard/overview-page.tsx` | Nút Gọi video trên banner cảnh báo, trạng thái cuộc gọi, nhật ký, số thiết bị online |
 | `configs/risk_v1.yaml` | Mục `calls` (`enabled: true`); các config cũ giữ `calls` tắt |
 | `tests/test_calls.py`, `scripts/call_smoke_test.py` | 41 test và kịch bản bấm thật 32 bước |
 
 API mới: `POST /v1/calls`, `POST /v1/calls/{id}/accept|decline|hangup`, `GET /v1/calls/{id}`, `GET /v1/calls/{id}/ice`,
-`GET /v1/calls/history`, `GET /v1/calls/status`, `WS /v1/calls/ws`, `WS /v1/calls/device/ws`, và các trang `/home`, `/call/{id}`.
+`GET /v1/calls/history`, `GET /v1/calls/status`, `WS /v1/calls/ws`, `WS /v1/calls/device/ws`. Hai URL cũ `/home`, `/call/{id}` chỉ chuyển hướng tới giao diện HealthGuard.
 
 ## 6. Kiểm thử
 

@@ -363,6 +363,11 @@ def test_overview_and_timeline_endpoints(client: TestClient) -> None:
 
 
 def test_pages_are_served(client: TestClient) -> None:
-    for path, marker in (("/ask", "Ask FallGuard"), ("/analytics", "Analytics"), ("/event/FALL-1", "event")):
-        response = client.get(path)
-        assert response.status_code == 200 and marker.lower() in response.text.lower(), path
+    expected = {
+        "/ask": "http://localhost:3000/giam-sat/hoi-dap",
+        "/analytics": "http://localhost:3000/giam-sat/phan-tich",
+        "/event/FALL-1": "http://localhost:3000/giam-sat/phan-tich?event=FALL-1",
+    }
+    for path, location in expected.items():
+        response = client.get(path, follow_redirects=False)
+        assert response.status_code == 307 and response.headers["location"] == location, path

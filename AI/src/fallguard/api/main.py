@@ -14,12 +14,13 @@ from uuid import uuid4
 import numpy as np
 from fastapi import BackgroundTasks, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from fallguard import __version__
 from fallguard.api.calls import CallSecurity, register_call_routes
+from fallguard.api.healthguard_ui import healthguard_ui
 from fallguard.api.insights import register_insight_routes
 from fallguard.api.live import register_live_routes
 from fallguard.api.schemas import (
@@ -236,24 +237,11 @@ def create_app(
             allow_headers=["*"],
         )
 
-    web_dir = Path(__file__).resolve().parents[1] / "web"
-    asset_dir = web_dir / "assets"
-    application.mount("/static", StaticFiles(directory=asset_dir), name="static")
-
-    @application.middleware("http")
-    async def revalidate_ui(request: Request, call_next: Any) -> Any:
-        """Always revalidate the UI (cheap 304 via ETag) so an upgrade never shows stale pages."""
-
-        response = await call_next(request)
-        content_type = response.headers.get("content-type", "")
-        if request.url.path.startswith("/static/") or content_type.startswith("text/html"):
-            response.headers.setdefault("Cache-Control", "no-cache")
-        return response
     application.mount("/artifacts", StaticFiles(directory=result_dir), name="artifacts")
 
     @application.get("/", include_in_schema=False)
-    def dashboard() -> FileResponse:
-        return FileResponse(web_dir / "index.html", media_type="text/html")
+    def dashboard() -> RedirectResponse:
+        return RedirectResponse(healthguard_ui("/giam-sat"), status_code=307)
 
     @application.get("/health", response_model=HealthResponse, tags=["system"])
     def health() -> dict[str, Any]:
@@ -613,7 +601,7 @@ def create_app(
         store=selected_store,
         base_dir=Path(base_dir) if base_dir is not None else None,
     )
-    register_insight_routes(application, store=selected_store, web_dir=web_dir)
+    register_insight_routes(application, store=selected_store)
     register_call_routes(
         application,
         settings=settings,
@@ -623,7 +611,6 @@ def create_app(
         hub=hub,
         alerts=alerts,
         security=call_security,
-        web_dir=web_dir,
     )
     return application
 

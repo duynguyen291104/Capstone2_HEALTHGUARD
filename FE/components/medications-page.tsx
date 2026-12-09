@@ -1,13 +1,15 @@
 "use client";
 
-import { AlarmClock, CalendarRange, CircleStop, Clock3, Pencil, Pill, Plus, UserRound } from "lucide-react";
+import { AlarmClock, CalendarRange, CircleStop, Clock3, Pencil, Pill, Plus, Trash2, UserRound } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
-import { Button, EmptyState, ErrorNotice, Field, Modal, PageHeader, SelectField, SkeletonList, TextareaField } from "@/components/ui";
+import { Button, EmptyState, ErrorNotice, Field, Modal, PageHeader, SelectField, SkeletonList, SuccessNotice, TextareaField } from "@/components/ui";
 import { careApi, eldersApi, getErrorMessage, medicationApi } from "@/lib/api";
 import type { CaregiverAssignment, CareGroupMember, Elder, MedicationSchedule } from "@/lib/types";
 import { PrescriptionImport } from "@/components/prescription-import";
-import { createRequestKey, validateScheduleValues } from "@/lib/workflow";
+import { createRequestKey, firstScheduleDate, validateScheduleValues } from "@/lib/workflow";
+import { MAX_SCHEDULE_SELECTION, removableSelection, stoppedSchedulesFor } from "@/lib/schedule-selection";
+import { rememberMedicationElder, restoreMedicationElder } from "@/lib/medication-preference";
 
 const weekdayOptions = [
   { value: 0, short: "T2", label: "Thứ Hai" },
@@ -64,6 +66,7 @@ export function ScheduleForm({
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const requestKey = useRef<string | null>(null);
+  const firstDate = firstScheduleDate(startDate, days, endDate);
 
   function toggleDay(day: number) {
     setDays((current) => current.includes(day) ? current.filter((item) => item !== day) : [...current, day].sort());
@@ -142,6 +145,7 @@ export function ScheduleForm({
             </label>
           ))}
         </div>
+        <p className="field__hint">Đã chọn: {formatDays(days) || "chưa chọn ngày"}. {firstDate ? !schedule && `Ngày đầu tiên theo lịch: ${new Intl.DateTimeFormat("vi-VN", { dateStyle: "full" }).format(new Date(`${firstDate}T12:00:00`))}.` : "Hãy chọn ngày uống phù hợp với khoảng ngày sử dụng."}</p>
       </fieldset>
       <Field
         label="Ngày bắt đầu *"
@@ -163,6 +167,13 @@ export function ScheduleForm({
 
 export function MedicationsPage() {
   const { user } = useAuth();
+  return <MedicationWorkspace key={`${user?.id}:${user?.current_group?.care_group_id}`} />;
+}
+
+function MedicationWorkspace() {
+  const { user } = useAuth();
+  const userId = user?.id ?? "";
+  const groupId = user?.current_group?.care_group_id ?? "";
   const [elders, setElders] = useState<Elder[]>([]);
   const [caregivers, setCaregivers] = useState<CareGroupMember[]>([]);
   const [assignments, setAssignments] = useState<CaregiverAssignment[]>([]);
@@ -178,6 +189,11 @@ export function MedicationsPage() {
   const [loadedElder, setLoadedElder] = useState("");
   const [formBusy, setFormBusy] = useState(false);
   const [importBusy, setImportBusy] = useState(false);
+  const [selection, setSelection] = useState<{ elderId: string; ids: string[] }>({ elderId: "", ids: [] });
+  const [removalRequest, setRemovalRequest] = useState<{ elderId: string; ids: string[]; label: string } | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const [removalError, setRemovalError] = useState("");
+  const [notice, setNotice] = useState("");
   const selectedElderId = useRef("");
   const isOwner = user?.current_group?.role === "OWNER";
 
@@ -186,6 +202,9 @@ export function MedicationsPage() {
     async function initialize() {
       setInitialLoading(true);
       setError("");
+      setSelection({ elderId: "", ids: [] });
+      setRemovalRequest(null);
+      setNotice("");
       try {
         const [elderList, members] = await Promise.all([eldersApi.list(), isOwner ? careApi.members() : Promise.resolve([])]);
         if (!active) return;
@@ -193,8 +212,10 @@ export function MedicationsPage() {
           ? elderList
           : elderList.filter((elder) => elder.can_view_medications);
         setElders(medicationElders);
-        setElderId(medicationElders[0]?.id ?? "");
-        selectedElderId.current = medicationElders[0]?.id ?? "";
+        const restoredElderId = restoreMedicationElder(userId, groupId, medicationElders);
+        setElderId(restoredElderId);
+        selectedElderId.current = restoredElderId;
+        rememberMedicationElder(userId, groupId, restoredElderId);
         setCaregivers(members.filter((member) => member.role === "CAREGIVER"));
       } catch (caught) {
         if (active) setError(getErrorMessage(caught));
@@ -204,7 +225,7 @@ export function MedicationsPage() {
     }
     void initialize();
     return () => { active = false; };
-  }, [isOwner, reload]);
+  }, [isOwner, reload, userId, groupId]);
 
   useEffect(() => {
     if (!elderId) return;
@@ -225,6 +246,9 @@ export function MedicationsPage() {
   }, [elderId, isOwner, reload]);
 
   const selectedElder = useMemo(() => elders.find((elder) => elder.id === elderId), [elderId, elders]);
+  const stoppedSchedules = stoppedSchedulesFor(elderId, schedules);
+  const selectedForRemoval = removableSelection(elderId, schedules, selection);
+  const allStoppedSelected = stoppedSchedules.length > 0 && selectedForRemoval.length === Math.min(stoppedSchedules.length, MAX_SCHEDULE_SELECTION);
   const eligibleCaregivers = useMemo(
     () => caregivers.filter((caregiver) => assignments.some(
       (assignment) => assignment.caregiver_user_id === caregiver.user_id && assignment.can_view_medications && assignment.can_confirm_doses,
@@ -233,6 +257,7 @@ export function MedicationsPage() {
   );
 
   async function stop(schedule: MedicationSchedule) {
+    if (stopping || removing || formBusy || importBusy) return;
     if (!window.confirm(`Ngừng lịch ${schedule.medication_name}? Lịch sử cũ vẫn được giữ lại.`)) return;
     setStopping(schedule.id);
     setError("");
@@ -244,6 +269,38 @@ export function MedicationsPage() {
     } finally {
       setStopping(null);
     }
+  }
+
+  function toggleRemoval(scheduleId: string) {
+    setSelection((current) => {
+      const ids = removableSelection(elderId, schedules, current);
+      return { elderId, ids: ids.includes(scheduleId) ? ids.filter((id) => id !== scheduleId) : [...ids, scheduleId].slice(0, MAX_SCHEDULE_SELECTION) };
+    });
+  }
+
+  function askRemoval(ids: string[]) {
+    if (!isOwner || removing || stopping || formBusy || importBusy) return;
+    const valid = removableSelection(elderId, schedules, { elderId, ids });
+    if (!valid.length) return;
+    setRemovalError("");
+    setRemovalRequest({ elderId, ids: valid, label: valid.length === 1 ? schedules.find((schedule) => schedule.id === valid[0])?.medication_name ?? "lịch đã ngừng" : `${valid.length} lịch đã ngừng` });
+  }
+
+  async function confirmRemoval() {
+    if (!removalRequest || removing) return;
+    const request = removalRequest;
+    setRemoving(true); setRemovalError(""); setNotice("");
+    try {
+      await medicationApi.archive(request.elderId, request.ids);
+      if (selectedElderId.current === request.elderId) {
+        const removed = new Set(request.ids);
+        setSchedules((current) => current.filter((schedule) => !removed.has(schedule.id)));
+        setSelection({ elderId: request.elderId, ids: [] });
+        setNotice(`Đã xóa ${request.ids.length} lịch đã ngừng khỏi danh sách. Lịch sử uống thuốc vẫn được giữ lại.`);
+      }
+      setRemovalRequest(null);
+    } catch (caught) { setRemovalError(getErrorMessage(caught)); }
+    finally { setRemoving(false); }
   }
 
   function addSavedSchedule(saved: MedicationSchedule) {
@@ -260,24 +317,34 @@ export function MedicationsPage() {
         eyebrow="Thiết lập theo đơn"
         title="Thuốc & lịch uống"
         description="Lưu lịch một lần; chỉ chỉnh khi đơn thuốc hoặc người phụ trách thay đổi."
-        action={isOwner && elderId && loadedElder === elderId && !loading ? <Button onClick={() => setCreating(true)}><Plus size={18} /> Tạo lịch thuốc</Button> : undefined}
+        action={isOwner && elderId && loadedElder === elderId && !loading ? <Button disabled={removing || Boolean(stopping) || Boolean(removalRequest)} onClick={() => setCreating(true)}><Plus size={18} /> Tạo lịch thuốc</Button> : undefined}
       />
       {elders.length ? (
         <div className="toolbar-card">
-          <SelectField label="Đang xem lịch của" disabled={formBusy || importBusy} value={elderId} onChange={(event) => { selectedElderId.current = event.target.value; setError(""); setLoading(true); setSchedules([]); setElderId(event.target.value); }}>
+          <SelectField label="Đang xem lịch của" disabled={formBusy || importBusy || removing || Boolean(stopping) || Boolean(removalRequest)} value={elderId} onChange={(event) => { selectedElderId.current = event.target.value; rememberMedicationElder(userId, groupId, event.target.value); setError(""); setNotice(""); setSelection({ elderId: "", ids: [] }); setLoading(true); setSchedules([]); setElderId(event.target.value); }}>
             {elders.map((elder) => <option key={elder.id} value={elder.id}>{elder.full_name}</option>)}
           </SelectField>
           <p><Pill size={17} /> Chỉ nhập thuốc và liều lượng đúng theo đơn hoặc hướng dẫn của nhân viên y tế.</p>
         </div>
       ) : null}
       {error ? <ErrorNotice message={error} /> : null}
+      {notice ? <SuccessNotice message={notice} /> : null}
       {isOwner && elderId && loadedElder === elderId && !loading ? <PrescriptionImport key={elderId} elderId={elderId} elderName={selectedElder?.full_name ?? ""} caregivers={eligibleCaregivers} onBusyChange={setImportBusy} onSaved={addSavedSchedule} /> : null}
       {!elders.length ? (
         <EmptyState title={isOwner ? "Chưa có người được chăm sóc" : "Bạn chưa có quyền xem lịch thuốc"} description={isOwner ? "Hãy tạo hồ sơ người cao tuổi trước khi thiết lập lịch thuốc." : "Nhờ chủ gia đình phân công hồ sơ và cấp quyền xem lịch thuốc cho bạn."} />
       ) : loading ? <SkeletonList /> : loadedElder !== elderId ? error ? <Button type="button" onClick={() => setReload(value => value + 1)}>Tải lại lịch thuốc</Button> : <SkeletonList /> : schedules.length === 0 ? (
-        <EmptyState title={`Chưa có lịch thuốc cho ${selectedElder?.full_name ?? "hồ sơ này"}`} description={isOwner ? "Tạo lịch đầu tiên từ thông tin trên đơn thuốc." : "Chủ gia đình chưa tạo lịch thuốc cho hồ sơ này."} action={isOwner ? <Button onClick={() => setCreating(true)}><Plus size={18} /> Tạo lịch đầu tiên</Button> : undefined} />
+        <EmptyState title={`Danh sách lịch thuốc của ${selectedElder?.full_name ?? "hồ sơ này"} đang trống`} description={isOwner ? "Bạn có thể tạo lịch mới từ thông tin trên đơn thuốc. Lịch sử uống thuốc trước đây vẫn được giữ lại." : "Hiện không có lịch thuốc trong danh sách của hồ sơ này."} action={isOwner ? <Button onClick={() => setCreating(true)}><Plus size={18} /> Tạo lịch thuốc</Button> : undefined} />
       ) : (
         <div className="schedule-list">
+          {isOwner && stoppedSchedules.length ? <div className="schedule-cleanup-toolbar">
+            <label className="schedule-select-label"><input type="checkbox" checked={allStoppedSelected}
+              ref={(node) => { if (node) node.indeterminate = selectedForRemoval.length > 0 && !allStoppedSelected; }}
+              disabled={removing || Boolean(stopping) || formBusy || importBusy}
+              onChange={(event) => setSelection({ elderId, ids: event.target.checked ? stoppedSchedules.slice(0, MAX_SCHEDULE_SELECTION).map((schedule) => schedule.id) : [] })} />
+              {stoppedSchedules.length > MAX_SCHEDULE_SELECTION ? `Chọn ${MAX_SCHEDULE_SELECTION} lịch đã ngừng` : `Chọn tất cả lịch đã ngừng (${stoppedSchedules.length})`}
+            </label>
+            <Button type="button" variant="danger" disabled={!selectedForRemoval.length || removing || Boolean(stopping) || formBusy || importBusy} onClick={() => askRemoval(selectedForRemoval)}><Trash2 size={17} /> Xóa đã chọn ({selectedForRemoval.length})</Button>
+          </div> : null}
           {schedules.map((schedule) => (
             <article className={`schedule-card ${!schedule.is_active ? "schedule-card--inactive" : ""}`} key={schedule.id}>
               <div className="schedule-card__time"><Clock3 size={19} /><strong>{schedule.time_of_day.slice(0, 5)}</strong><span>{formatDays(schedule.days_of_week)}</span></div>
@@ -287,13 +354,22 @@ export function MedicationsPage() {
               </div>
               <div className="schedule-card__actions">
                 <span className={schedule.is_active ? "status-dot status-dot--active" : "status-dot"}>{schedule.is_active ? "Đang hoạt động" : "Đã ngừng"}</span>
-                {isOwner && schedule.is_active ? <Button type="button" variant="ghost" onClick={() => setEditing(schedule)}><Pencil size={17} /> Sửa lịch</Button> : null}
-                {isOwner && schedule.is_active ? <Button type="button" variant="ghost" loading={stopping === schedule.id} onClick={() => stop(schedule)}><CircleStop size={17} /> Ngừng lịch</Button> : null}
+                {isOwner && schedule.is_active ? <Button type="button" variant="ghost" disabled={removing || Boolean(stopping)} onClick={() => setEditing(schedule)}><Pencil size={17} /> Sửa lịch</Button> : null}
+                {isOwner && schedule.is_active ? <Button type="button" variant="ghost" disabled={removing || Boolean(stopping)} loading={stopping === schedule.id} onClick={() => stop(schedule)}><CircleStop size={17} /> Ngừng lịch</Button> : null}
+                {isOwner && !schedule.is_active ? <>
+                  <label className="schedule-select-label"><input type="checkbox" checked={selectedForRemoval.includes(schedule.id)} disabled={removing || Boolean(stopping) || formBusy || importBusy || (!selectedForRemoval.includes(schedule.id) && selectedForRemoval.length >= MAX_SCHEDULE_SELECTION)} onChange={() => toggleRemoval(schedule.id)} aria-label={`Chọn xóa lịch ${schedule.medication_name} lúc ${schedule.time_of_day.slice(0, 5)}`} /> Chọn</label>
+                  <Button type="button" variant="ghost" className="schedule-remove-action" disabled={removing || Boolean(stopping) || formBusy || importBusy} onClick={() => askRemoval([schedule.id])}><Trash2 size={17} /> Xóa khỏi danh sách</Button>
+                </> : null}
               </div>
             </article>
           ))}
         </div>
       )}
+      {removalRequest && isOwner ? <Modal title="Xóa lịch đã ngừng khỏi danh sách?" description="Lịch sử uống thuốc và người đã xác nhận vẫn được giữ lại." dismissible={!removing} onClose={() => { if (!removing) setRemovalRequest(null); }}>
+        {removalError ? <ErrorNotice message={removalError} /> : null}
+        <p>Bạn muốn xóa <strong>{removalRequest.label}</strong> khỏi danh sách lịch thuốc?</p>
+        <div className="form-actions"><Button type="button" variant="secondary" disabled={removing} onClick={() => setRemovalRequest(null)}>Hủy</Button><Button type="button" variant="danger" loading={removing} onClick={confirmRemoval}>Xóa khỏi danh sách</Button></div>
+      </Modal> : null}
       {creating ? (
         <Modal dismissible={!formBusy} title={`Tạo lịch thuốc${selectedElder ? ` cho ${selectedElder.full_name}` : ""}`} description="Hệ thống sẽ tạo từng lần cần uống dựa trên lịch này." onClose={() => { if (!formBusy) setCreating(false); }}>
           <ScheduleForm elderId={elderId} caregivers={eligibleCaregivers} onBusyChange={setFormBusy} onSaved={(schedule) => { addSavedSchedule(schedule); setCreating(false); }} onClose={() => { if (!formBusy) setCreating(false); }} />

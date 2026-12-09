@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Activity,
   BellRing,
   CalendarClock,
   ChevronDown,
@@ -23,6 +24,7 @@ import { ErrorNotice } from "@/components/ui";
 
 const navItems = [
   { href: "/hom-nay", label: "Hôm nay", icon: ClipboardCheck },
+  { href: "/giam-sat", label: "Giám sát té ngã", shortLabel: "Giám sát", icon: Activity },
   { href: "/nguoi-duoc-cham-soc", label: "Người được chăm sóc", shortLabel: "Hồ sơ", icon: UsersRound },
   { href: "/nguoi-cham-soc", label: "Người chăm sóc", shortLabel: "Chăm sóc", icon: UserRoundCog, ownerOnly: true },
   { href: "/lich-thuoc", label: "Thuốc & lịch uống", shortLabel: "Lịch thuốc", icon: Pill },
@@ -35,6 +37,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { user, setUser } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
+  const [fallMenuOpen, setFallMenuOpen] = useState(pathname.startsWith("/giam-sat"));
   const [profileOpen, setProfileOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState("");
@@ -160,13 +163,63 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {visibleNav.map((item) => {
             const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
             const Icon = item.icon;
+            if (item.href === "/giam-sat") {
+              return (
+                <div className="nav-group" key={item.href}>
+                  <div className="nav-group__main">
+                    <Link
+                      href={item.href}
+                      className={active ? "nav-link nav-link--active" : "nav-link"}
+                      aria-current={pathname === item.href ? "page" : undefined}
+                      onClick={() => { setFallMenuOpen(true); setMobileOpen(false); }}
+                    >
+                      <Icon size={20} aria-hidden="true" />
+                      <span>{item.label}</span>
+                    </Link>
+                    <button
+                      className="nav-group__toggle"
+                      type="button"
+                      aria-label={fallMenuOpen ? "Thu gọn chức năng giám sát té ngã" : "Mở chức năng giám sát té ngã"}
+                      aria-expanded={fallMenuOpen}
+                      aria-controls="fallguard-subnav"
+                      onClick={() => setFallMenuOpen((open) => !open)}
+                    >
+                      <ChevronDown size={16} aria-hidden="true" />
+                    </button>
+                  </div>
+                  {fallMenuOpen ? (
+                    <div className="nav-submenu" id="fallguard-subnav" aria-label="Chức năng FallGuard">
+                      {[
+                        ["/giam-sat", "Tổng quan"],
+                        ["/giam-sat/hoi-dap", "Hỏi FallGuard"],
+                        ["/giam-sat/phan-tich", "Phân tích"],
+                        ["/giam-sat/thiet-bi-tai-nha", "Thiết bị tại nhà"],
+                      ].map(([href, label]) => {
+                        const subActive = pathname === href;
+                        return (
+                          <Link
+                            key={href}
+                            href={href}
+                            className={subActive ? "nav-submenu__link nav-submenu__link--active" : "nav-submenu__link"}
+                            aria-current={subActive ? "page" : undefined}
+                            onClick={() => setMobileOpen(false)}
+                          >
+                            {label}
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            }
             return (
               <Link
                 key={item.href}
                 href={item.href}
                 className={active ? "nav-link nav-link--active" : "nav-link"}
                 aria-current={active ? "page" : undefined}
-                onClick={() => setMobileOpen(false)}
+                onClick={() => { setFallMenuOpen(false); setMobileOpen(false); }}
               >
                 <Icon size={20} aria-hidden="true" />
                 <span>{item.label}</span>
@@ -221,7 +274,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             ) : null}
           </div>
         </header>
-        <main className="content" key={`${user?.id}:${currentGroup?.care_group_id}`}>
+        <main
+          className={`content ${pathname.startsWith("/giam-sat") ? "content--fall-monitor" : ""}`}
+          key={`${user?.id}:${currentGroup?.care_group_id}`}
+        >
           {logoutError && <ErrorNotice message={logoutError} />}
           {children}
         </main>
@@ -237,7 +293,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
           const Icon = item.icon;
           return (
-            <Link key={item.href} href={item.href} className={active ? "bottom-nav__link bottom-nav__link--active" : "bottom-nav__link"}>
+            <Link key={item.href} href={item.href} aria-current={active ? "page" : undefined} className={active ? "bottom-nav__link bottom-nav__link--active" : "bottom-nav__link"}>
               <Icon size={19} aria-hidden="true" />
               <span>{item.shortLabel ?? item.label}</span>
             </Link>
