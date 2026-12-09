@@ -1,0 +1,16 @@
+**
+!README.md
+!pyproject.toml
+!healthguard_service.py
+!src
+!src/**
+!configs
+!configs/*.yaml
+!artifacts
+!artifacts/urfd_preview_gru
+!artifacts/urfd_preview_gru/best.pt
+!data
+!data/models
+!data/models/pose_landmarker_full.task
+**/__pycache__
+**/*.py[cod]

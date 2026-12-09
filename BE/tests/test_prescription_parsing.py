@@ -28,6 +28,44 @@ def test_explicit_dose_clock_frequency_and_duration_prefill():
     assert service.quality_for([draft]).coverage_percent == 100
 
 
+def test_slash_list_keeps_abbreviated_fraction_and_flags_conflicting_columns():
+    drafts = service.draft_rows("1/A 100 mg gói 06 Gói\nsáng 1 gói - chiều 1 gói\n"
+                               "2/B 40 mg 03 Viên\nNgày 1/2v x 2 lần\n"
+                               "3/C 320MG\n06 Viên\nsáng 1 gói - chiều 1 gói")
+    assert [row.medication_name for row in drafts] == ["A 100 mg gói", "B 40 mg", "C 320MG"]
+    assert [(s.label, s.dose_amount, s.dose_unit) for s in drafts[0].administrations] == [("Sáng", 1, "gói"), ("Chiều", 1, "gói")]
+    assert [(s.dose_amount, s.dose_unit) for s in drafts[1].administrations] == [(.5, "viên")] * 2
+    assert drafts[2].dose_unit is None and all(s.dose_unit is None for s in drafts[2].administrations)
+    assert any(r.field == "dose_unit" and "Cột số lượng" in r.reason for r in drafts[2].field_reviews)
+    assert all(s.time_of_day is None for r in drafts for s in r.administrations)
+    assert all(r.duration_days is None for r in drafts)
+
+
+def test_named_period_without_dose_does_not_inherit_another_periods_dose():
+    draft = one("Sáng 1 viên, tối")
+    assert [s.dose_amount for s in draft.administrations] == [1, None]
+    assert draft.dose_amount is None
+
+
+def test_numbered_name_without_strength_and_daily_directions():
+    drafts = service.draft_rows("1. Thuốc mẫu (tên thành phần) 63 Viên\nNgày uống 3 lần, mỗi lần 1 Viên")
+    assert len(drafts) == 1 and drafts[0].medication_name == "Thuốc mẫu (tên thành phần)"
+    assert [(s.dose_amount, s.dose_unit) for s in drafts[0].administrations] == [(1, "viên")] * 3
+    assert one("Ngày uống 3 lần, mỗi lần 1⁄3 viên").dose_amount is None
+
+
+def test_clipped_number_after_wrapped_name_does_not_move_dose_to_previous_drug():
+    drafts = service.draft_rows("1. Thuốc A 10mg (thành phần 21 Chai\n"
+                               "Ngày uống 3 lần, mỗi lần 1⁄3 Chai\n"
+                               ". Thuốc B (thành phần 20mg) 63 Ống\n"
+                               "Ngày uống 3 lần, mỗi lần 1 ống")
+    assert len(drafts) == 2
+    assert drafts[0].dose_amount is None and "1⁄3 Chai" in drafts[0].instructions
+    assert any("1⁄3 Chai" in r.reason for r in drafts[0].field_reviews)
+    assert "1 ống" not in drafts[0].instructions
+    assert [(s.dose_amount, s.dose_unit) for s in drafts[1].administrations] == [(1, "ống")] * 3
+
+
 def test_different_doses_per_administration_never_become_one_shared_dose():
     draft = one("Uống sáng 1 viên, tối 2 viên")
     assert draft.dose_amount is None and draft.dose_unit is None
@@ -183,7 +221,7 @@ def test_image_metadata_orientation_and_bounded_candidates_stay_in_memory():
         with Image.open(io.BytesIO(encoded)) as checked:
             assert max(checked.size) <= 3200
             assert not checked.getexif()
-        assert psm in {3, 6}
+        assert psm in {3, 6, 11}
 
 
 def test_rectification_requires_large_bright_paper_boundary():

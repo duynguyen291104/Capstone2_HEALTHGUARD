@@ -50,6 +50,7 @@ def fake_main(monkeypatch, env=None):
     launched, checked, stopped, ready = [], [], [], []
     monkeypatch.setattr(launcher, "require_file", lambda path, label: checked.append(path))
     monkeypatch.setattr(launcher, "require_free_port", lambda port: None)
+    monkeypatch.setattr(launcher, "upgrade_ai_database", lambda: None)
     monkeypatch.setattr(launcher, "load_env", lambda: env or {})
     monkeypatch.setattr(launcher.shutil, "which", lambda *args, **kwargs: "node.exe")
     def launch(args, **kwargs):
@@ -61,6 +62,9 @@ def fake_main(monkeypatch, env=None):
     monkeypatch.setattr(launcher, "launch_process", launch)
     monkeypatch.setattr(launcher, "wait_for_http", lambda url, label, processes: ready.append((url, label)))
     monkeypatch.setattr(launcher, "stop_process", lambda process: stopped.append(process.pid))
+    def no_provider_call(_env):
+        raise RuntimeError("Polling is stubbed in launcher tests")
+    monkeypatch.setattr(launcher, "enable_telegram_polling", no_provider_call)
     def interrupt(_):
         raise KeyboardInterrupt
     monkeypatch.setattr(launcher.time, "sleep", interrupt)
@@ -149,6 +153,26 @@ def test_local_only_disables_telegram_only_in_child_environment(monkeypatch):
     assert all(os.environ[key] == value for key, value in original.items())
 
 
+def test_with_ai_starts_owned_child_without_exposing_service_key_to_frontend(monkeypatch):
+    launched, checked, stopped, _ = fake_main(monkeypatch)
+    seen = []
+    original = launcher.launch_process
+
+    def capture(args, **kwargs):
+        env = kwargs.get("env", {})
+        seen.append({key: env.get(key) for key in ("FALLGUARD_SERVICE_KEY", "FALLGUARD_CAMERA_CODE", "TELEGRAM_BOT_TOKEN")})
+        return original(args, **kwargs)
+
+    monkeypatch.setattr(launcher, "launch_process", capture)
+    assert launcher.main(["--with-ai", "--local-only"]) == 0
+    assert launcher.AI_PYTHON in checked
+    assert len(launched) == 4 and "healthguard_service.py" in launched[2][0][1]
+    assert seen[0]["FALLGUARD_SERVICE_KEY"] == seen[2]["FALLGUARD_SERVICE_KEY"]
+    assert seen[2]["TELEGRAM_BOT_TOKEN"] is None
+    assert seen[3]["FALLGUARD_SERVICE_KEY"] is None and seen[3]["FALLGUARD_CAMERA_CODE"] is None
+    assert stopped == [103, 102, 101, 100]
+
+
 def test_tunnel_or_webhook_failure_is_optional_and_does_not_leak_secrets(monkeypatch, capsys):
     launched, _, stopped, _ = fake_main(monkeypatch, env={"TELEGRAM_BOT_TOKEN": "fictional-secret-token", "TELEGRAM_WEBHOOK_SECRET": "fictional-secret"})
     monkeypatch.setattr(launcher, "wait_for_tunnel", lambda *args: "https://fake.lhr.life")
@@ -215,6 +239,69 @@ def test_webhook_preserves_pending_updates_and_sanitizes_http_errors(monkeypatch
     with pytest.raises(RuntimeError) as error:
         launcher.set_telegram_webhook({"TELEGRAM_BOT_TOKEN": "fictional-token", "TELEGRAM_WEBHOOK_SECRET": "fictional-secret"}, "https://fake.lhr.life")
     assert "fictional-token" not in str(error.value)
+
+
+@pytest.mark.parametrize("domain", ["demo.lhr.life", "demo.lhr.rocks", "demo.localhost.run"])
+def test_tunnel_detects_public_url_from_current_domain_formats(domain):
+    process = FakeProcess(stdout=io.StringIO(f"Welcome\nhttps://{domain} tunneled with tls termination\n"))
+    assert launcher.wait_for_tunnel(process, timeout_seconds=1) == f"https://{domain}"
+
+
+def test_tunnel_dns_error_is_reported_without_printing_raw_process_output():
+    process = FakeProcess(stdout=io.StringIO("ssh: Could not resolve hostname localhost.run: No such host\nprivate-output\n"))
+    with pytest.raises(launcher.TelegramSetupError, match="DNS") as error:
+        launcher.wait_for_tunnel(process, timeout_seconds=1)
+    assert "private-output" not in str(error.value)
+
+
+def test_tunnel_failure_falls_back_to_owned_polling_process(monkeypatch, capsys):
+    launched, _, stopped, _ = fake_main(monkeypatch, env={
+        "TELEGRAM_BOT_TOKEN": "fictional-token", "TELEGRAM_WEBHOOK_SECRET": "fictional-secret",
+    })
+    def no_tunnel(_):
+        raise launcher.TelegramSetupError("Không phân giải được DNS của localhost.run.")
+    monkeypatch.setattr(launcher, "wait_for_tunnel", no_tunnel)
+    enabled = []
+    monkeypatch.setattr(launcher, "enable_telegram_polling", lambda env: enabled.append(True))
+    assert launcher.main([]) == 0
+    assert enabled == [True]
+    assert launched[-1][0] == [str(launcher.PYTHON), "-m", "app.telegram_polling"]
+    assert "BatchMode=yes" in launched[3][0]
+    assert stopped == [103, 104, 102, 101, 100]
+    output = capsys.readouterr().out
+    assert "DNS" in output and "nhận tin trực tiếp, không cần webhook" in output
+    assert "fictional-token" not in output and "fictional-secret" not in output
+
+
+def test_explicit_polling_mode_skips_ssh_and_keeps_local_only_override(monkeypatch, capsys):
+    env = {"TELEGRAM_BOT_TOKEN": "fictional-token", "TELEGRAM_WEBHOOK_SECRET": "fictional-secret"}
+    launched, checked, stopped, _ = fake_main(monkeypatch, env=env)
+    monkeypatch.setattr(launcher, "enable_telegram_polling", lambda _: None)
+    assert launcher.main(["--telegram-polling"]) == 0
+    assert len(launched) == 4 and launcher.SSH not in checked
+    assert launched[-1][0][-1] == "app.telegram_polling"
+    assert stopped == [103, 102, 101, 100]
+    assert "nhận tin trực tiếp, không cần webhook" in capsys.readouterr().out
+    launched, checked, _, _ = fake_main(monkeypatch, env=env)
+    assert launcher.main(["--telegram-polling", "--local-only"]) == 0
+    assert len(launched) == 3 and launcher.SSH not in checked
+
+
+def test_enabling_polling_preserves_pending_link_commands_and_hides_token_errors(monkeypatch):
+    requests = []
+    def success(request, **_):
+        requests.append(urllib.parse.parse_qs(request.data.decode()))
+        return io.BytesIO(b'{"ok": true, "result": true}')
+    monkeypatch.setattr(launcher.urllib.request, "urlopen", success)
+    env = {"TELEGRAM_BOT_TOKEN": "fictional-token"}
+    launcher.enable_telegram_polling(env)
+    assert requests == [{"drop_pending_updates": ["false"]}]
+    def bad_token(*_args, **_kwargs):
+        raise launcher.urllib.error.HTTPError("https://example/fictional-token", 401, "fictional-token", {}, None)
+    monkeypatch.setattr(launcher.urllib.request, "urlopen", bad_token)
+    with pytest.raises(launcher.TelegramSetupError) as error:
+        launcher.enable_telegram_polling(env)
+    assert "token" in str(error.value) and "fictional-token" not in str(error.value)
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows process tree behavior")

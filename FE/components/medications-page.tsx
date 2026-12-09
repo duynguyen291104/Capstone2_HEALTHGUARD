@@ -7,7 +7,7 @@ import { Button, EmptyState, ErrorNotice, Field, Modal, PageHeader, SelectField,
 import { careApi, eldersApi, getErrorMessage, medicationApi } from "@/lib/api";
 import type { CaregiverAssignment, CareGroupMember, Elder, MedicationSchedule } from "@/lib/types";
 import { PrescriptionImport } from "@/components/prescription-import";
-import { createRequestKey, validateScheduleValues } from "@/lib/workflow";
+import { createRequestKey, firstScheduleDate, validateScheduleValues } from "@/lib/workflow";
 
 const weekdayOptions = [
   { value: 0, short: "T2", label: "Thứ Hai" },
@@ -64,6 +64,7 @@ export function ScheduleForm({
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const requestKey = useRef<string | null>(null);
+  const firstDate = firstScheduleDate(startDate, days, endDate);
 
   function toggleDay(day: number) {
     setDays((current) => current.includes(day) ? current.filter((item) => item !== day) : [...current, day].sort());
@@ -142,6 +143,7 @@ export function ScheduleForm({
             </label>
           ))}
         </div>
+        <p className="field__hint">Đã chọn: {formatDays(days) || "chưa chọn ngày"}. {firstDate ? !schedule && `Ngày đầu tiên theo lịch: ${new Intl.DateTimeFormat("vi-VN", { dateStyle: "full" }).format(new Date(`${firstDate}T12:00:00`))}.` : "Hãy chọn ngày uống phù hợp với khoảng ngày sử dụng."}</p>
       </fieldset>
       <Field
         label="Ngày bắt đầu *"

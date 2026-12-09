@@ -10,8 +10,11 @@ from app.models import (
     DoseStatus,
     MedicationSchedule,
     NotificationAttempt,
+    NotificationKind,
+    User,
 )
-from app.services.scheduler import ensure_occurrences, process_due_occurrences
+from app.services.scheduler import dispatch_notifications, ensure_occurrences, process_due_occurrences
+from app.services.telegram import TelegramResult
 from app.routers import medication_schedules
 
 
@@ -44,7 +47,7 @@ async def test_invitation_assignment_schedule_and_idempotent_response(client, db
         "/api/v1/elders",
         headers=headers,
         json={
-            "full_name": "Cu Ong",
+            "emergency_contact_name": "Test contact", "emergency_contact_phone": "0900000000", "full_name": "Cu Ong",
             "date_of_birth": "1940-01-01",
             "diagnosed_conditions": ["Tang huyet ap"],
             "current_medications_note": "Theo don bac si",
@@ -57,6 +60,8 @@ async def test_invitation_assignment_schedule_and_idempotent_response(client, db
         json={"full_name": None},
     )
     assert invalid_elder_update.status_code == 422
+    from conftest import register_test_account
+    caregiver_id = await register_test_account("helper@care.example.com", name="Co Lan")
     invitation = await client.post(
         "/api/v1/care-groups/current/invitations",
         headers=headers,
@@ -76,17 +81,9 @@ async def test_invitation_assignment_schedule_and_idempotent_response(client, db
         },
     )
     assert wrong_email.status_code == 403
-    caregiver = await client.post(
-        "/api/v1/auth/register-caregiver",
-        json={
-            "full_name": "Co Lan",
-            "email": "helper@care.example.com",
-            "password": "caregiver-password",
-            "invitation_token": token,
-        },
-    )
-    assert caregiver.status_code == 201, caregiver.text
-    caregiver_id = caregiver.json()["user"]["id"]
+    await login(client, "helper@care.example.com", "caregiver-password")
+    caregiver = await client.post(f"/api/v1/invitations/{token}/accept")
+    assert caregiver.status_code == 200, caregiver.text
 
     assert (await client.get(f"/api/v1/elders/{elder_id}", headers=headers)).status_code == 404
     cannot_create = await client.post(
@@ -249,10 +246,34 @@ async def test_invitation_assignment_schedule_and_idempotent_response(client, db
     async with db_factory() as db:
         count = await db.scalar(select(func.count()).select_from(DoseResponse))
         assert count == 1
-        attempt = await db.scalar(select(NotificationAttempt))
+        attempt = await db.scalar(select(NotificationAttempt).where(NotificationAttempt.kind == NotificationKind.REMINDER))
         assert attempt is not None
         assert attempt.delivery_attempt_count == 3
         assert attempt.next_attempt_at is None
+        receipts = (await db.scalars(select(NotificationAttempt).where(NotificationAttempt.kind == NotificationKind.DOSE_CONFIRMED))).all()
+        assert len(receipts) == 1
+        receipt = receipts[0]
+        assert receipt.recipient_user_id == uuid.UUID(owner.json()["user"]["id"])
+        (await db.get(User, receipt.recipient_user_id)).telegram_chat_id = "12345"
+        (await db.get(User, uuid.UUID(caregiver_id))).telegram_chat_id = "56789"
+        await db.commit()
+
+    from app.services import scheduler
+    delivered = []
+
+    async def fake_send(**kwargs):
+        delivered.append(kwargs)
+        return TelegramResult(True, message_id="fictional-receipt")
+
+    monkeypatch.setattr(scheduler.telegram_client, "send_message", fake_send)
+    async with db_factory() as db:
+        assert await dispatch_notifications(db) == 1
+        assert await dispatch_notifications(db) == 0
+    assert len(delivered) == 1
+    assert delivered[0]["chat_id"] == "12345"
+    assert "ĐÃ CHO UỐNG" in delivered[0]["text"]
+    assert "Co Lan" in delivered[0]["text"]
+    assert "Thuoc A" in delivered[0]["text"]
 
     # Removing access must not erase who performed a historical confirmation.
     await client.post("/api/v1/auth/logout")

@@ -1,0 +1,100 @@
+name: healthguard
+
+x-backend: &backend
+  build: ./BE
+  environment:
+    DATABASE_URL: postgresql+asyncpg://eldercare_app:${HEALTHGUARD_DB_PASSWORD:?See docs/DOCKER.md}@db:5432/eldercare_dev
+    JWT_SECRET: ${HEALTHGUARD_JWT_SECRET:?See docs/DOCKER.md}
+    CORS_ORIGINS: http://localhost:${HEALTHGUARD_WEB_PORT:-3000}
+    FRONTEND_BASE_URL: http://localhost:${HEALTHGUARD_WEB_PORT:-3000}
+    FALLGUARD_SERVICE_HOST: ai
+    FALLGUARD_SERVICE_KEY: ${HEALTHGUARD_AI_KEY:?See docs/DOCKER.md}
+    FALLGUARD_CAMERA_CODE: ${HEALTHGUARD_CAMERA_CODE:?See docs/DOCKER.md}
+    TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+    TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
+    TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
+
+services:
+  db:
+    image: postgres:18-bookworm
+    environment:
+      POSTGRES_PASSWORD: ${HEALTHGUARD_POSTGRES_PASSWORD:?See docs/DOCKER.md}
+      POSTGRES_DB: eldercare_dev
+      HEALTHGUARD_DB_PASSWORD: ${HEALTHGUARD_DB_PASSWORD:?See docs/DOCKER.md}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./docker/postgres/init-healthguard.sql:/docker-entrypoint-initdb.d/01-healthguard.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "eldercare_dev"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  migrate:
+    <<: *backend
+    command: ["python", "-m", "alembic", "upgrade", "head"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *backend
+    ports:
+      - "127.0.0.1:${HEALTHGUARD_API_PORT:-8000}:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+
+  worker:
+    <<: *backend
+    command: ["python", "-m", "app.worker"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  ai:
+    build: ./AI
+    # MediaPipe's pinned Linux wheel is published for x86-64.
+    platform: linux/amd64
+    environment:
+      FALLGUARD_LISTEN_HOST: 0.0.0.0
+      FALLGUARD_BACKEND_HOST: api
+      FALLGUARD_SERVICE_KEY: ${HEALTHGUARD_AI_KEY:?See docs/DOCKER.md}
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import json, os, urllib.request;
+          url = 'http://127.0.0.1:8001/health';
+          request = urllib.request.Request(url, headers={'X-FallGuard-Key': os.environ['FALLGUARD_SERVICE_KEY']});
+          raise SystemExit(not json.load(urllib.request.urlopen(request, timeout=3))['ready'])
+      interval: 5s
+      timeout: 4s
+      start_period: 20s
+      retries: 12
+
+  web:
+    build:
+      context: ./FE
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:${HEALTHGUARD_API_PORT:-8000}/api/v1
+    ports:
+      - "127.0.0.1:${HEALTHGUARD_WEB_PORT:-3000}:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r => { if (!r.ok) process.exit(1) }).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+
+volumes:
+  postgres-data:

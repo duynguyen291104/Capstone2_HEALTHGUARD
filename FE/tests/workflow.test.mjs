@@ -3,7 +3,7 @@ import { webcrypto } from "node:crypto";
 import { test } from "node:test";
 import { loadTs } from "./load-ts.mjs";
 
-const { RequestSequence, isCalendarDate, safeNextPath, validatePasswordChange, validateScheduleValues, createRequestKey, responseActorName } = loadTs("lib/workflow.ts");
+const { RequestSequence, isCalendarDate, safeNextPath, validatePasswordChange, validateScheduleValues, firstScheduleDate, createRequestKey, responseActorName } = loadTs("lib/workflow.ts");
 
 test("latest page response wins; logout invalidates an earlier auth refresh", () => {
   const sequence = new RequestSequence();
@@ -43,6 +43,18 @@ test("manual schedule blocks invalid dose/time/dates before a write", () => {
   assert.match(validateScheduleValues({ ...valid, days: [] }), /ngày dùng/);
   assert.match(validateScheduleValues({ ...valid, endDate: "2026-10-09" }), /Ngày kết thúc/);
   assert.match(validateScheduleValues({ ...valid, startDate: "2026-02-31" }), /bắt đầu/);
+});
+
+test("a Saturday-only schedule starting Friday first appears Saturday", () => {
+  assert.equal(firstScheduleDate("2026-11-27", [5], "2026-11-30"), "2026-11-28");
+  assert.equal(firstScheduleDate("2026-11-27", [4], "2026-11-30"), "2026-11-27");
+  assert.equal(firstScheduleDate("2026-11-27", [6]), "2026-11-29");
+  assert.equal(firstScheduleDate("2026-11-27", [0]), "2026-11-30");
+  assert.equal(firstScheduleDate("2026-12-31", [0]), "2027-01-04");
+  assert.equal(firstScheduleDate("2026-11-27", [], "2026-11-30"), null);
+  assert.equal(firstScheduleDate("2026-11-27", [5], "2026-11-27"), null);
+  const values = { name: "Fictional", amount: "1", unit: "viên", time: "08:00", days: [5], startDate: "2026-11-27", endDate: "2026-11-27", instructions: "" };
+  assert.match(validateScheduleValues(values), /không có ngày uống/);
 });
 
 test("idempotency UUID works on local HTTP without crypto.randomUUID", () => {

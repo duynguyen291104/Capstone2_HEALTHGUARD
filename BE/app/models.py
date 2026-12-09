@@ -15,6 +15,7 @@ from sqlalchemy import (
     Index,
     Integer,
     JSON,
+    LargeBinary,
     Numeric,
     String,
     Text,
@@ -64,6 +65,7 @@ class DoseResponseType(str, enum.Enum):
 class NotificationKind(str, enum.Enum):
     REMINDER = "REMINDER"
     ESCALATION = "ESCALATION"
+    DOSE_CONFIRMED = "DOSE_CONFIRMED"
 
 
 class TimestampMixin:
@@ -132,6 +134,10 @@ class CareGroup(TimestampMixin, Base):
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(150), nullable=False)
+    join_code_hash: Mapped[str | None] = mapped_column(String(64), unique=True, index=True)
+    join_password_hash: Mapped[str | None] = mapped_column(String(255))
+    join_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    join_failed_attempts: Mapped[int | None] = mapped_column(Integer)
     created_by_user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
     )
@@ -398,6 +404,22 @@ class NotificationAttempt(Base):
 
     occurrence: Mapped[DoseOccurrence] = relationship()
     recipient: Mapped[User] = relationship()
+
+
+class FallAlert(Base):
+    __tablename__ = "fall_alerts"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    elder_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("elder_profiles.id", ondelete="CASCADE"), index=True)
+    source: Mapped[str] = mapped_column(String(10))
+    outcome: Mapped[str] = mapped_column(String(12), server_default="confirmed")
+    camera_name: Mapped[str | None] = mapped_column(String(80))
+    clip_ms: Mapped[int | None] = mapped_column(Integer)
+    snapshot: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
+    telegram_status: Mapped[str] = mapped_column(String(24), default="pending")
+    sent: Mapped[int] = mapped_column(Integer, default=0)
+    failed: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class AuditLog(Base):

@@ -3,12 +3,13 @@
 import { BellRing, ExternalLink, RefreshCw, Send, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { useAuth } from "@/components/auth-provider";
-import { Button, ErrorNotice, PageHeader, SuccessNotice } from "@/components/ui";
+import { Button, ErrorNotice, PageHeader, SuccessNotice, TextareaField } from "@/components/ui";
 import { authApi, getErrorMessage } from "@/lib/api";
 import type { TelegramLink } from "@/lib/types";
 
 export function NotificationsPage() {
   const { user, refresh } = useAuth();
+  const isOwner = user?.current_group?.role === "OWNER";
   const [link, setLink] = useState<TelegramLink | null>(null);
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
@@ -46,10 +47,18 @@ export function NotificationsPage() {
       <PageHeader
         eyebrow="Kênh nhận nhắc thuốc"
         title="Kết nối thông báo"
-        description="Mỗi người liên kết tài khoản Telegram của chính mình để nhận đúng lời nhắc và cảnh báo được phân công."
+        description="Lời nhắc thuốc và cảnh báo té ngã qua Telegram chỉ gửi cho chủ nhóm."
       />
 
+      {!isOwner ? (
+        <div className="info-box"><ShieldCheck size={18} aria-hidden="true" /><p>Bạn vẫn xem lịch và xác nhận trên web theo phân công. Người chăm sóc không cần liên kết Telegram.</p></div>
+      ) : <>
       {error ? <ErrorNotice message={error} /> : null}
+      {user?.telegram_delivery_configured === false ? (
+        <ErrorNotice message="Máy chủ chưa bật gửi Telegram. Lịch thuốc vẫn hiển thị trên web; thông báo Telegram chỉ được gửi sau khi cấu hình bot và chạy tiến trình nhắc thuốc." />
+      ) : user?.telegram_link_configured === false && !user?.telegram_linked ? (
+        <ErrorNotice message="Máy chủ chưa cấu hình đủ thông tin để liên kết Telegram. Hãy hoàn tất cấu hình bot trước khi tạo liên kết." />
+      ) : null}
       {user?.telegram_linked ? (
         <SuccessNotice message="Tài khoản này đã được liên kết với Telegram." />
       ) : null}
@@ -59,8 +68,9 @@ export function NotificationsPage() {
         <div className="notification-connect-card__content">
           <h2>Telegram Bot</h2>
           <p>
-            HealthGuard sẽ gửi giờ uống thuốc, tên người được chăm sóc và nút mở web để xác nhận.
-            Mã liên kết chỉ dùng một lần và hết hạn sau 15 phút.
+            Chủ nhóm chỉ cần liên kết một lần với bot HealthGuard để nhận lời nhắc thuốc và cảnh báo té ngã của nhóm.
+            Hệ thống gửi đến cuộc trò chuyện đã liên kết, không dùng số điện thoại trong hồ sơ.
+            Mã chỉ dùng một lần và hết hạn sau 15 phút.
           </p>
           <div className="info-box">
             <ShieldCheck size={18} aria-hidden="true" />
@@ -69,7 +79,7 @@ export function NotificationsPage() {
 
           <div className="notification-connect-card__actions">
             {!user?.telegram_linked ? (
-              <Button type="button" onClick={createLink} loading={creating} disabled={checking}>
+              <Button type="button" onClick={createLink} loading={creating} disabled={checking || user?.telegram_link_configured === false}>
                 <BellRing size={18} aria-hidden="true" /> Tạo liên kết Telegram
               </Button>
             ) : null}
@@ -83,14 +93,23 @@ export function NotificationsPage() {
               <div>
                 <strong>Liên kết đã sẵn sàng</strong>
                 <span>Hết hạn lúc {new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(link.expires_at))}</span>
+                <TextareaField
+                  label="Lệnh liên kết dự phòng"
+                  readOnly
+                  rows={2}
+                  value={`/start ${new URL(link.deep_link).searchParams.get("start") ?? ""}`}
+                  onFocus={(event) => event.currentTarget.select()}
+                  hint="Nếu bot chỉ nhận /start, hãy sao chép nguyên lệnh có mã ở trên và dán vào cuộc trò chuyện với bot trước khi hết hạn."
+                />
               </div>
               <a className="button button--primary" href={link.deep_link} target="_blank" rel="noreferrer">
-                Mở Telegram <ExternalLink size={17} aria-hidden="true" />
+                Mở Telegram để liên kết <ExternalLink size={17} aria-hidden="true" />
               </a>
             </div>
           ) : null}
         </div>
       </section>
+      </>}
     </>
   );
 }

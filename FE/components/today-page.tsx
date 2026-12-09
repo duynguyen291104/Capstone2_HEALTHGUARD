@@ -7,6 +7,7 @@ import { dosesApi, getErrorMessage } from "@/lib/api";
 import type { DoseOccurrence, DoseStatus } from "@/lib/types";
 import { isCalendarDate, RequestSequence, responseActorName } from "@/lib/workflow";
 import { useAuth } from "@/components/auth-provider";
+import Link from "next/link";
 
 const statusLabels: Record<DoseStatus, string> = {
   SCHEDULED: "Sắp tới",
@@ -134,6 +135,7 @@ function DoseCard({ dose, now, onUpdated, onCannot, highlighted }: { dose: DoseO
 }
 
 export function TodayPage({ highlightedId = "", initialDate }: { highlightedId?: string; initialDate?: string }) {
+  const { user } = useAuth();
   const [date, setDate] = useState(() => initialDate && isCalendarDate(initialDate) ? initialDate : localDate());
   const [doses, setDoses] = useState<DoseOccurrence[]>([]);
   const [loading, setLoading] = useState(true);
@@ -220,8 +222,11 @@ export function TodayPage({ highlightedId = "", initialDate }: { highlightedId?:
         <p><AlertTriangle size={18} /> “Đã cho uống” là xác nhận của người thao tác. Khi không chắc chắn, hãy kiểm tra trực tiếp.</p>
       </div>
       {error ? <ErrorNotice message={error} /> : null}
-      {loading ? <SkeletonList rows={4} /> : doses.length === 0 ? (
-        <EmptyState title="Không có lịch thuốc trong ngày" description="Khi có lịch hoạt động, từng lần uống sẽ xuất hiện ở đây để người phụ trách xác nhận." />
+      {user?.current_group?.role === "OWNER" && (user.telegram_delivery_configured === false || !user.telegram_linked) ? (
+        <div className="info-box"><AlertTriangle size={18} aria-hidden="true" /><p>{user.telegram_delivery_configured === false ? "Telegram chưa được bật trên máy chủ." : "Bạn chưa liên kết Telegram để nhận lời nhắc."} Bạn vẫn xem và xác nhận lịch trên web. <Link href="/thong-bao">Kiểm tra kết nối thông báo</Link>.</p></div>
+      ) : null}
+      {loading ? <SkeletonList rows={4} /> : !error && doses.length === 0 ? (
+        <EmptyState title="Không có lịch thuốc trong ngày" description="Kiểm tra ngày uống trong tuần và khoảng ngày bắt đầu/kết thúc của lịch. Ví dụ: lịch T7 chỉ xuất hiện vào Thứ Bảy; lịch đã ngừng sẽ không tạo lần uống mới." />
       ) : (
         <div className="dose-list">
           {doses.map((dose) => <DoseCard key={dose.id} dose={dose} now={now} highlighted={dose.id === highlightedId} onUpdated={update} onCannot={() => setCannotDose(dose)} />)}
