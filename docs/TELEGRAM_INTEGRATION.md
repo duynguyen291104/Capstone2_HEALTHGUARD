@@ -13,13 +13,36 @@ Luồng tích hợp mới:
 1. Backend sở hữu bot token và liên kết tài khoản Telegram của người dùng như trước.
 2. Chỉ một receiver `app.telegram_polling` nhận cả `message` và `callback_query`.
 3. `/start` đi qua cùng bộ xử lý liên kết như webhook. Nút AI chuyển đến FallGuard qua API nội bộ có khoá riêng.
-4. Chủ nhóm chọn hồ sơ trong HealthGuard và mở AI qua liên kết có chữ ký. Mỗi phiên camera/video giữ riêng hồ sơ này.
-5. AI gửi cảnh báo, ảnh, nhắc lại và kết quả xử lý đến backend. Backend tìm **đúng chủ nhóm còn hoạt động của hồ sơ**,
+4. Chủ nhóm vào Giám sát té ngã trong HealthGuard; AI tự mở qua liên kết có chữ ký của nhóm, không cần chọn hồ sơ. Mỗi phiên camera/video giữ riêng ngữ cảnh nhóm này.
+5. AI gửi cảnh báo, ảnh, nhắc lại và kết quả xử lý đến backend. Backend tìm **đúng chủ nhóm còn hoạt động**,
    rồi dùng Telegram đã liên kết của chủ nhóm. Không lấy chat ID do trình duyệt gửi và không dùng chat ID chung của AI.
 6. Lời nhắc thuốc cũng gửi cho OWNER của nhóm. CAREGIVER tiếp tục xem và xác nhận công việc trong web.
 
 AI và nhắc thuốc được phép gửi đồng thời qua một bot; phần cần dùng chung một nơi duy nhất là **nhận cập nhật**.
 Tham khảo: <https://core.telegram.org/bots/api#getupdates> và <https://core.telegram.org/bots/api#setwebhook>.
+
+### Một bot, nhiều tài khoản HealthGuard
+
+Bot dùng chung cho cả hệ thống. Mỗi tài khoản HealthGuard lưu Telegram nhận tin riêng.
+Một Telegram chỉ gắn với một tài khoản HealthGuard tại một thời điểm.
+Đăng xuất tài khoản web A rồi đăng nhập B không tự chuyển liên kết từ A sang B.
+
+- Test hai chủ nhóm đồng thời: dùng hai tài khoản Telegram, mỗi tài khoản mở liên kết
+  được tạo từ đúng tài khoản HealthGuard của mình. Cả hai vẫn dùng cùng bot.
+- Test lần lượt bằng một Telegram: đăng nhập tài khoản web mới, tạo liên kết mới,
+  gửi nguyên lệnh `/start` có mã vào bot. Nếu Telegram đang gắn với tài khoản cũ,
+  bot báo rõ tài khoản mới **CHƯA** liên kết và đưa nút **Chuyển liên kết** / **Hủy**.
+- Chỉ khi bấm **Chuyển liên kết** trong đúng cuộc trò chuyện riêng, trước khi mã hết hạn,
+  hệ thống mới gỡ liên kết cũ và gắn Telegram với tài khoản mới. Dữ liệu nhóm, hồ sơ,
+  thuốc và quyền sở hữu vẫn thuộc tài khoản ban đầu.
+- Sau chuyển, tài khoản cũ không nhận thông báo qua Telegram này. Muốn quay về A,
+  đăng nhập A, tạo liên kết mới rồi xác nhận chuyển lại theo cùng cách.
+- Không cần sửa bot token, chat ID trong database hoặc tạo bot mới khi đổi tài khoản web.
+
+Tại **Kết nối thông báo**, nhãn đã lưu liên kết không đồng nghĩa đã kiểm tra giao nhận.
+Chọn **Kiểm tra lại trạng thái**, rồi **Gửi tin kiểm tra**. Tin chứa tên tài khoản web
+đang đăng nhập; API chỉ gửi tới Telegram đã liên kết của chính chủ nhóm đó.
+Thao tác này kiểm tra đường gửi trực tiếp; nhắc thuốc/cảnh báo vẫn cần worker và nguồn sự kiện hoạt động.
 
 ## 2. Chuẩn bị
 
@@ -72,22 +95,22 @@ Nhánh phải là `confit-telegram`. Launcher thực hiện:
 - Tắt polling/token/chat ID Telegram độc lập của AI trong môi trường tiến trình con.
 - Kiểm tra tiến trình sẵn sàng và dọn đúng các tiến trình con khi dừng bằng Ctrl+C.
 
-Mở **http://localhost:3000**. Không mở AI trực tiếp để bắt đầu giám sát khi chưa chọn hồ sơ.
+Mở **http://localhost:3000** và vào Giám sát té ngã để bắt đầu giám sát.
 
 1. Đăng nhập tài khoản OWNER; tạo nhóm và hồ sơ nếu chưa có.
 2. Vào **Kết nối thông báo** → **Tạo liên kết Telegram** → mở Telegram và nhấn **Start**.
-3. Quay lại web → **Kiểm tra lại trạng thái**; phải thấy đã liên kết.
-4. Vào **Giám sát té ngã** → **Tổng quan**, **Hỏi FallGuard**, **Phân tích** hoặc **Thiết bị tại nhà**; chọn đúng hồ sơ và nhấn **Mở**.
-5. Dashboard AI hiển thị tên hồ sơ đã gắn. Chọn camera/video và thao tác như giao diện AI hiện tại.
-6. Tạo lịch thuốc cho cùng hồ sơ để thử lời nhắc. Chủ nhóm nhận cả nhắc thuốc và cảnh báo ngã trong cùng cuộc trò chuyện với bot.
+3. Nếu bot yêu cầu chuyển liên kết, xác nhận trong bot trước. Quay lại web → **Kiểm tra lại trạng thái**; phải thấy đã lưu liên kết. Chọn **Gửi tin kiểm tra** và kiểm tra tin trong Telegram.
+4. Vào **Giám sát té ngã** → **Tổng quan**, **Hỏi FallGuard**, **Phân tích** hoặc **Thiết bị tại nhà**; giao diện tự mở ngay.
+5. Dashboard AI hiển thị tên nhóm chăm sóc. Chọn camera/video và thao tác như giao diện AI hiện tại; cảnh báo mới gắn với nhóm, không tự gán tên người đầu tiên.
+6. Tạo lịch thuốc cho một hồ sơ để thử lời nhắc. Trang thuốc nhớ người đã chọn khi chuyển trang và quay lại. Chủ nhóm nhận cả nhắc thuốc và cảnh báo ngã trong cùng cuộc trò chuyện với bot.
 
 Dashboard AI giữ giao diện và luồng phân tích cũ. Phân tích video ghi sẵn vẫn là cảnh báo từ video;
 không diễn giải đó là một sự cố trực tiếp mới tại nhà.
 Nút gọi video chỉ xuất hiện khi cấu hình cuộc gọi và địa chỉ HTTPS công khai hợp lệ của AI như hướng dẫn AI trước đây.
-Các trang và API AI yêu cầu phiên đăng nhập OWNER của HealthGuard cùng hồ sơ đã chọn.
+Các trang và API AI yêu cầu phiên đăng nhập OWNER của HealthGuard cùng quyền giám sát nhóm.
 CAREGIVER không thấy menu AI và bị từ chối khi mở URL trực tiếp. Dùng cùng hostname
 `localhost` cho web, backend và AI trên trình duyệt để cookie đăng nhập được gửi đúng.
-Liên kết cuộc gọi mở trên điện thoại/trình duyệt khác cũng cần đăng nhập OWNER và mở hồ sơ tại đó trước.
+Liên kết cuộc gọi mở trên điện thoại/trình duyệt khác cũng cần đăng nhập OWNER và mở Giám sát té ngã tại đó trước.
 
 Không cần mở thêm terminal chạy worker hoặc AI khi đã dùng launcher. Cổng bị chiếm sẽ được báo;
 launcher không tự tắt chương trình lạ để giải phóng cổng.
@@ -108,10 +131,10 @@ Chế độ này tắt Telegram cho lượt chạy, không sửa `.env`. Nó kh�
 - Backend lưu hàng đợi PostgreSQL; cùng `event_id + stage + owner` chỉ có một bản ghi.
   Hai bên cùng nhận lại một yêu cầu không tạo hai thông báo độc lập.
 - Mỗi thông báo thử gửi tối đa 3 lần, chờ khoảng 15 rồi 30 giây giữa các lần lỗi.
-- Backend kiểm tra lại chủ nhóm, trạng thái hồ sơ và Telegram liên kết trước từng lần gửi.
+- Backend kiểm tra lại chủ nhóm và Telegram liên kết trước từng lần gửi; các cảnh báo theo hồ sơ cũ vẫn kiểm tra trạng thái hồ sơ đó.
   Không tìm được người nhận hợp lệ thì ghi lỗi; không gửi sang người dùng khác hoặc chat mặc định.
-- Sự kiện standalone cũ chưa được gắn hồ sơ không tự chọn người nhận. Phiên có thông báo
-  phải được mở qua liên kết hồ sơ từ HealthGuard.
+- Sự kiện standalone cũ chưa được gắn ngữ cảnh HealthGuard không tự chọn người nhận. Phiên có thông báo
+  phải được mở qua Giám sát té ngã từ HealthGuard.
 - Telegram không cung cấp idempotency key cho `sendMessage`/`sendPhoto`. Nếu mạng mất đúng lúc Telegram
   đã nhận tin nhưng chưa trả lời, lần thử lại vẫn có thể tạo bản trùng. Không thể cam kết giao nhận đúng một lần tuyệt đối.
 - Chỉ chat riêng đang liên kết của đúng chủ nhóm được dùng nút xác nhận AI. Lệnh từ nhóm/chat khác bị từ chối.
@@ -126,8 +149,9 @@ Chế độ này tắt Telegram cho lượt chạy, không sửa `.env`. Nó kh�
 | Đến giờ một liều | Nhắc thuốc tới Telegram của OWNER |
 | Camera/video tạo confirmed fall | Cảnh báo AI tới cùng bot/cùng chat của OWNER; có ảnh nếu trích xuất được |
 | Nhấn Đã kiểm tra/Cảnh báo giả | AI ghi nhận phản hồi và dừng nhắc lại sự kiện đó |
-| Hai OWNER thuộc hai nhóm | Mỗi cảnh báo chỉ tới chủ nhóm của hồ sơ được gắn |
-| Chưa chọn hồ sơ hoặc grant sai | AI từ chối bắt đầu phân tích/giám sát có cảnh báo |
+| Hai OWNER thuộc hai nhóm | Mỗi cảnh báo chỉ tới chủ nhóm được gắn |
+| Vào AI khi nhóm chưa có hồ sơ | Giao diện tự mở, không hiện khung chọn người |
+| Grant thiếu hoặc sai | AI từ chối bắt đầu phân tích/giám sát có cảnh báo |
 | Tạm mất kết nối backend | Thông báo AI còn trong outbox và chuyển lại khi backend phục hồi |
 
 Các phép thử tự động dùng dữ liệu giả, SQLite riêng và provider giả; không gửi cảnh báo tới người thật.
@@ -172,3 +196,18 @@ SQLAlchemy cần cho runtime SQLite AI đã được bổ sung từ bản cài s
 
 Không diễn giải các kết quả này thành cam kết đã kiểm chứng giao nhận Telegram thật.
 Sau khi chạy lệnh ở mục 3 trên terminal máy, thực hiện bảng kiểm tra ở mục 5 trước buổi demo.
+
+## 8. Sửa liên kết trùng ngày 09/12/2026
+
+- Trước đây mọi IntegrityError lúc liên kết bị trả thành câu “Tài khoản Telegram này đã được liên kết”,
+  trong khi tài khoản web đang đăng nhập có thể chưa liên kết. Luồng mới kiểm tra tài khoản đang giữ chat,
+  báo rõ trạng thái và yêu cầu xác nhận chuyển có chữ ký, gắn với đúng chat, mã dùng một lần và hạn 15 phút.
+- Bổ sung gửi tin kiểm tra cho OWNER trên web, giới hạn một lần mỗi 20 giây. Thành công chỉ được báo
+  khi provider xác nhận nhận tin; đây không phải kiểm tra worker hoặc bộ nhận diện.
+- Khi chủ nhóm chưa liên kết hoặc bot chưa cấu hình, hàng đợi cảnh báo AI giữ nguyên số lần thử gửi.
+  Lỗi ở lượt gửi cảnh báo AI không chặn worker xử lý nhắc thuốc.
+- 159 backend tests passed, 1 skipped; gồm chuyển/hủy/hết hạn/sai chat/sai chữ ký, gửi thử,
+  định tuyến cả thuốc và té ngã sau chuyển, và lỗi riêng của lượt gửi AI.
+- 25 frontend tests passed; lint, typecheck và production build thành công. Không sửa tệp trong `AI/`.
+- Chưa xác nhận Telegram thực hoặc database PostgreSQL hiện tại: kết nối mạng/socket của môi trường
+  chạy lệnh bị giới hạn. Các phép thử dùng database riêng và Telegram giả, không gửi tin tới người thật.

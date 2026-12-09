@@ -41,13 +41,13 @@
       if (!response.ok || info.integrated) {
         if (response.ok) {
           const person = document.querySelector("#personId");
-          if (person) { person.value = info.elder_id; person.readOnly = true; }
+          if (person) { person.value = info.elder_id || `group:${info.group_id}`; person.readOnly = true; }
         }
         const banner = document.createElement("p");
         banner.className = "notice";
         banner.textContent = response.ok
-          ? `HealthGuard — ${info.elder_name}. Cảnh báo gửi về Telegram đã liên kết của chủ nhóm.`
-          : "Chưa chọn hồ sơ nhận cảnh báo. Hãy mở AI từ trang Kết nối thông báo trong HealthGuard.";
+          ? `HealthGuard — ${info.elder_name || info.group_name}. Cảnh báo gửi về Telegram đã liên kết của chủ nhóm.`
+          : "Hãy mở lại Giám sát té ngã từ HealthGuard để kết nối cảnh báo.";
         top.insertAdjacentElement("afterend", banner);
       }
     }).catch(() => {});

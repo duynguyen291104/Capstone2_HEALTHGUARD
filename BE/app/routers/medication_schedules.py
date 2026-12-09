@@ -24,7 +24,7 @@ from app.models import (
     NotificationAttempt,
     User,
 )
-from app.schemas import ScheduleCreate, ScheduleOut, ScheduleUpdate
+from app.schemas import ScheduleArchiveRequest, ScheduleCreate, ScheduleOut, ScheduleUpdate
 
 
 router = APIRouter(tags=["medication-schedules"])
@@ -106,11 +106,46 @@ async def list_schedules(access: ElderAccessDep, db: DbSession) -> list[Schedule
             select(MedicationSchedule)
             .options(selectinload(MedicationSchedule.medication))
             .join(Medication, Medication.id == MedicationSchedule.medication_id)
-            .where(Medication.elder_id == access.elder.id)
+            .where(Medication.elder_id == access.elder.id, MedicationSchedule.archived_at.is_(None))
             .order_by(MedicationSchedule.time_of_day)
         )
     ).all()
     return [schedule_out(item) for item in schedules]
+
+
+@router.post("/elders/{elder_id}/medication-schedules/archive", status_code=status.HTTP_204_NO_CONTENT)
+async def archive_schedules(
+    payload: ScheduleArchiveRequest, access: ElderAccessDep, user: CurrentUser, db: DbSession,
+) -> Response:
+    if not access.is_owner:
+        raise AppError(403, "FORBIDDEN", "Chỉ chủ nhóm được xóa lịch thuốc khỏi danh sách")
+    ids = list(dict.fromkeys(payload.schedule_ids))
+    schedules = (await db.scalars(
+        select(MedicationSchedule)
+        .options(selectinload(MedicationSchedule.medication))
+        .join(Medication, Medication.id == MedicationSchedule.medication_id)
+        .where(Medication.elder_id == access.elder.id, MedicationSchedule.id.in_(ids))
+        .order_by(MedicationSchedule.id)
+        .with_for_update(of=MedicationSchedule)
+        .execution_options(populate_existing=True)
+    )).all()
+    # Validate the whole selection before mutating anything. A foreign or stale
+    # ID cannot turn a batch request into a partial deletion.
+    if {schedule.id for schedule in schedules} != set(ids):
+        raise not_found("Lịch thuốc đã chọn")
+    if any(schedule.is_active or schedule.medication.is_active for schedule in schedules):
+        raise AppError(409, "SCHEDULE_STILL_ACTIVE", "Chỉ xóa được lịch đã ngừng. Hãy kiểm tra lại danh sách.")
+    now = datetime.now(UTC)
+    for schedule in schedules:
+        if schedule.archived_at is not None:
+            continue
+        schedule.archived_at = now
+        add_audit(db, group_id=access.context.group_id, actor_user_id=user.id,
+                  action="MEDICATION_SCHEDULE_ARCHIVED", entity_type="medication_schedule",
+                  entity_id=schedule.id, details={"elder_id": str(access.elder.id)})
+    # Do not delete medication, dose, response, notification or version records.
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post(
@@ -155,6 +190,8 @@ async def create_schedule(
             if previous.details.get("request_fingerprint") != fingerprint:
                 raise AppError(409, "IMPORT_ALREADY_SAVED", "Lần lưu trước có nội dung khác. Tải lại danh sách lịch để kiểm tra trước khi tạo mới.")
             schedule = await get_schedule_for_group(uuid.UUID(previous.entity_id), access.context.group_id, db)
+            if schedule.archived_at is not None:
+                raise AppError(409, "SCHEDULE_ARCHIVED", "Lịch của lần lưu này đã được xóa khỏi danh sách. Tải lại danh sách trước khi tạo lịch mới.")
             return schedule_out(schedule)
     await validate_assigned_caregiver(
         db,

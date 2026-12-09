@@ -43,8 +43,11 @@ def test_migration_upgrades_existing_data_without_destructive_recreation(
         assert "join_code_hash" in {row[1] for row in db.execute("PRAGMA table_info(care_groups)")}
         assert (
             db.execute("SELECT version_num FROM alembic_version").fetchone()[0]
-            == "20261209_unify_care_telegram"
+            == "20261209_group_ai_workspace"
         )
+        assert "archived_at" in {row[1] for row in db.execute("PRAGMA table_info(medication_schedules)")}
+        elder_column = next(row for row in db.execute("PRAGMA table_info(fallguard_deliveries)") if row[1] == "elder_id")
+        assert elder_column[3] == 0  # Group alerts do not require a profile.
 
 
 def test_postgres_migration_sql_contains_outbox_without_dropping_existing_tables(monkeypatch):

@@ -7,8 +7,8 @@
 ```
 
 Mở `http://localhost:3000`, đăng nhập **chủ nhóm** → **Kết nối thông báo**.
-Liên kết Telegram một lần. Sau đó vào **Giám sát té ngã**, chọn một trong bốn mục,
-chọn hồ sơ người cao tuổi và nhấn **Mở**.
+Liên kết Telegram một lần. Sau đó vào **Giám sát té ngã**, chọn một trong bốn mục;
+giao diện AI tự mở cho nhóm chăm sóc, không cần chọn người hay nhấn **Mở**.
 Cả lời nhắc thuốc và cảnh báo AI dùng **một bot**, gửi về Telegram đã liên kết của chủ nhóm đó.
 AI chạy ở `http://localhost:8010`; backend ở `8000`; frontend ở `3000`.
 Launcher tự cập nhật migration, chạy một receiver cho cả `/start` và nút phản hồi AI;

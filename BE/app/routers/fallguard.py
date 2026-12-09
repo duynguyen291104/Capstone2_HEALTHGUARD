@@ -20,6 +20,20 @@ from app.services.fallguard import issue_context, resolve_context
 router = APIRouter(tags=["fallguard-integration"])
 
 
+def launch_url(token: str, section: str, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    fragment = urlencode({"healthguard": token, "section": section})
+    return {"url": f"{get_settings().fallguard_browser_url.rstrip('/')}/healthguard-entry#{fragment}"}
+
+
+@router.post("/fallguard-link")
+async def create_workspace_link(
+    context: OwnerCtx, user: CurrentUser, response: Response,
+    section: Literal["/", "/ask", "/analytics", "/home"] = "/",
+):
+    return launch_url(issue_context(user.id, context.group_id), section, response)
+
+
 def require_service_key(
     key: Annotated[str | None, Header(alias="X-HealthGuard-Service-Key")] = None,
 ):
@@ -47,9 +61,7 @@ async def create_link(
     if not elder:
         raise not_found("Hồ sơ người cao tuổi")
     token = issue_context(user.id, context.group_id, elder.id)
-    response.headers["Cache-Control"] = "no-store"
-    fragment = urlencode({"healthguard": token, "section": section})
-    return {"url": f"{get_settings().fallguard_browser_url.rstrip('/')}/healthguard-entry#{fragment}"}
+    return launch_url(token, section, response)
 
 
 class ContextRequest(BaseModel):
@@ -60,12 +72,13 @@ class ContextRequest(BaseModel):
 
 @router.post("/integrations/fallguard/context", dependencies=[Depends(require_service_key)])
 async def check_context(body: ContextRequest, db: DbSession):
-    owner, elder = await resolve_context(db, body.context_token)
+    owner, group, elder = await resolve_context(db, body.context_token)
     return {
-        "elder_id": str(elder.id),
-        "elder_name": elder.full_name,
+        "elder_id": str(elder.id) if elder else None,
+        "elder_name": elder.full_name if elder else None,
+        "group_name": group.name,
         "owner_user_id": str(owner.id),
-        "group_id": str(elder.group_id),
+        "group_id": str(group.id),
         "authorized": body.chat_id is None
         or (bool(owner.telegram_chat_id) and owner.telegram_chat_id == body.chat_id),
     }
@@ -81,7 +94,7 @@ class FallMessage(ContextRequest):
 
 @router.post("/integrations/fallguard/notify", dependencies=[Depends(require_service_key)])
 async def enqueue_alert(body: FallMessage, db: DbSession):
-    owner, elder = await resolve_context(db, body.context_token)
+    owner, group, elder = await resolve_context(db, body.context_token)
     photo = None
     if body.photo_base64:
         try:
@@ -98,9 +111,9 @@ async def enqueue_alert(body: FallMessage, db: DbSession):
             event_id=body.event_id,
             stage=body.stage,
             owner_user_id=owner.id,
-            elder_id=elder.id,
-            group_id=elder.group_id,
-            text=f"HealthGuard · {elder.full_name}\n\n{body.text}"[:4096],
+            elder_id=elder.id if elder else None,
+            group_id=group.id,
+            text=f"HealthGuard · {elder.full_name if elder else group.name}\n\n{body.text}"[:4096],
             photo=photo,
             reply_markup=body.reply_markup,
             attempts=0,

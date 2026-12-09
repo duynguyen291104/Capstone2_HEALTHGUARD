@@ -106,6 +106,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .field__control--error { border-color: #d68c8c; }
 .field__hint, .field__error { color: var(--muted); font-size: 12px; }
 .field__error { color: var(--danger); }
+.elder-name-field { position: relative; min-width: 0; }
+.elder-name-suggestions { position: absolute; z-index: 5; top: 100%; left: 0; right: 0; margin-top: 4px; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow-sm); }
+.elder-name-suggestions button { display: flex; flex-direction: column; width: 100%; padding: 10px; border: 0; border-radius: 5px; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.elder-name-suggestions button:hover, .elder-name-suggestions button[aria-selected="true"] { background: var(--brand-soft); }
+.elder-name-suggestions span { color: var(--muted); font-size: 12px; }
+.elder-draft-notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.elder-draft-notice p { flex: 1; margin: 0; min-width: 180px; }
 .field__select { appearance: auto; }
 .field__textarea { min-height: 95px; resize: vertical; }
 .password-field { position: relative; }
@@ -334,7 +341,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .reminder-summary p { margin: 0; font-size: 12px; }
 .schedule-list { display: grid; gap: 13px; }
 .schedule-card { padding: 17px 19px; border: 1px solid var(--line); border-radius: var(--radius); display: grid; grid-template-columns: 115px minmax(0, 1fr) auto; align-items: center; gap: 19px; background: white; box-shadow: var(--shadow-sm); }
-.schedule-card--inactive { opacity: .63; }
+.schedule-card--inactive { background: var(--surface-soft); }
+.schedule-card--inactive .schedule-card__time { color: var(--muted); }
+.schedule-cleanup-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 12px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.schedule-select-label { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+.schedule-select-label input { width: 17px; height: 17px; accent-color: var(--brand); }
+.schedule-remove-action { color: var(--danger); }
 .schedule-card__time { min-height: 68px; padding-right: 17px; border-right: 1px solid var(--line); display: grid; grid-template-columns: auto 1fr; align-content: center; gap: 2px 7px; color: var(--brand); }
 .schedule-card__time strong { font-size: 22px; }
 .schedule-card__time span { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
@@ -344,7 +356,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .schedule-card__main p { margin: 0; color: var(--muted); font-size: 12px; }
 .schedule-card__meta { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 8px 15px; }
 .schedule-card__meta span { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; }
-.schedule-card__actions { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
+.schedule-card__actions { display: flex; flex-direction: column; flex-wrap: wrap; align-items: flex-end; gap: 5px; }
 .schedule-card__actions .button { min-height: 34px; }
 .status-dot { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 600; }
 .status-dot::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #a7b3af; }

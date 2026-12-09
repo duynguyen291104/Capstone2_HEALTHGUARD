@@ -59,11 +59,11 @@ class HealthGuardNotifier:
 
     def validate_context(self, token: str) -> dict:
         if not token:
-            raise ValueError("Hãy chọn hồ sơ và mở AI từ trang Kết nối thông báo của HealthGuard.")
+            raise ValueError("Hãy mở Giám sát té ngã từ HealthGuard.")
         try:
             return self._post("context", {"context_token": token})
         except (httpx.HTTPError, ValueError) as error:
-            raise ValueError("Không xác minh được hồ sơ. Hãy mở lại AI từ HealthGuard.") from error
+            raise ValueError("Không xác minh được quyền giám sát. Hãy mở lại AI từ HealthGuard.") from error
 
     def for_event(self, event, stage="initial"):
         return type(self)(self.url, self._key, self.outbox, event=event, stage=stage)

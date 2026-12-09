@@ -246,3 +246,34 @@ async def test_profile_cannot_change_during_another_live_camera_session(portal):
                 "/healthguard-session", headers={"Cookie": owner}, json={"context_token": token}
             )
         ).status_code == 200
+
+
+async def test_group_workspace_can_reopen_all_sections_while_its_camera_runs(portal, client):
+    wrapper, owner, _, _, hits, owner_id = portal
+    response = await client.post("/api/v1/fallguard-link", headers={"Cookie": owner})
+    assert response.status_code == 200, response.text
+    token = parse_qs(urlparse(response.json()["url"]).fragment)["healthguard"][0]
+    context = await client.post(
+        "/api/v1/integrations/fallguard/context",
+        headers={"X-HealthGuard-Service-Key": KEY}, json={"context_token": token},
+    )
+    info = context.json()
+    assert info["owner_user_id"] == owner_id and info["elder_id"] is None
+    monitor = SimpleNamespace(running=True, status=lambda: {"person_id": f"group:{info['group_id']}"})
+    wrapper.app.state.live_monitor = monitor
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=wrapper), base_url="http://ai-test"
+    ) as ai:
+        for section in ("/", "/ask", "/analytics", "/home"):
+            opened = await ai.post(
+                "/healthguard-session", headers={"Cookie": owner},
+                json={"context_token": token, "target": section},
+            )
+            assert opened.status_code == 200, opened.text
+            page = await ai.get(section, headers={"Cookie": f"{owner}; healthguard_ai_context={token}"})
+            assert page.status_code == 200 and page.json()["context"] == token
+        monitor.status = lambda: {"person_id": "group:another-family"}
+        assert (await ai.post(
+            "/healthguard-session", headers={"Cookie": owner}, json={"context_token": token},
+        )).status_code == 409
+    assert hits == ["", "ask", "analytics", "home"]

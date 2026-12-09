@@ -118,7 +118,7 @@ async def test_two_owner_contexts_remain_distinct_and_foreign_profile_is_rejecte
     owner_b = response.json()["user"]["id"]
     group = await client.post("/api/v1/care-groups", json={"name": "Group B"})
     headers_b = {"X-Care-Group-ID": group.json()["id"]}
-    elder_b = await client.post("/api/v1/elders", headers=headers_b, json={"full_name": "Elder B", "emergency_contact_name": "Test contact", "emergency_contact_phone": "0900000000"})
+    elder_b = await client.post("/api/v1/elders", headers=headers_b, json={"date_of_birth": "1960-01-01", "sex": "FEMALE", "height_cm": 160, "weight_kg": 60, "mobility_level": "INDEPENDENT", "sleep_habits": "Sleep 22:00-06:00", "full_name": "Elder B", "emergency_contact_name": "Test contact", "emergency_contact_phone": "0900000000"})
     token_b = await link_for(client, elder_b.json()["id"], headers_b)
     denied = await client.post(
         f"/api/v1/elders/{schedule['elder_id']}/fallguard-link", headers=headers_b

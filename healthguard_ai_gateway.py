@@ -97,7 +97,7 @@ class OwnerOnlyFallGuard:
                 if not isinstance(token, str) or not token or len(token) > 2048:
                     raise AccessDenied(
                         403,
-                        "Hãy chọn hồ sơ trong mục Giám sát té ngã trên HealthGuard.",
+                        "Hãy mở mục Giám sát té ngã trên HealthGuard.",
                     )
                 response = await client.post(
                     f"{self.api_url}/api/v1/integrations/fallguard/context",
@@ -106,7 +106,7 @@ class OwnerOnlyFallGuard:
                 )
                 if response.status_code in (401, 403, 404, 422):
                     raise AccessDenied(
-                        403, "Hồ sơ không còn hợp lệ. Hãy mở lại từ HealthGuard."
+                        403, "Quyền giám sát không còn hợp lệ. Hãy mở lại từ HealthGuard."
                     )
                 response.raise_for_status()
                 profile = response.json()
@@ -170,7 +170,9 @@ class OwnerOnlyFallGuard:
                 if (
                     monitor
                     and monitor.running
-                    and monitor.status().get("person_id") != profile["elder_id"]
+                    and monitor.status().get("person_id") != (
+                        profile.get("elder_id") or f"group:{profile['group_id']}"
+                    )
                 ):
                     raise AccessDenied(
                         409,

@@ -35,7 +35,7 @@ async def household(client):
     assert registered.status_code == 201, registered.text
     group = await client.post("/api/v1/care-groups", json={"name": "Nhóm kiểm thử"})
     assert group.status_code == 201, group.text
-    elder = await client.post("/api/v1/elders", json={
+    elder = await client.post("/api/v1/elders", json={"date_of_birth": "1960-01-01", "sex": "FEMALE", "height_cm": 160, "weight_kg": 60, "mobility_level": "INDEPENDENT", "sleep_habits": "Sleep 22:00-06:00",
         "emergency_contact_name": "Test contact", "emergency_contact_phone": "0900000000", "full_name": "Bà mẫu", "diagnosed_conditions": ["Thông tin chẩn đoán"],
         "current_medications_note": "Thông tin thuốc cần bảo vệ",
     })
@@ -218,7 +218,7 @@ async def test_caregiver_permission_matrix_protects_diagnosis_and_medication_not
         assert response.status_code == 403
         assert (await caregiver.patch(f"/api/v1/elders/{elder_id}", json={"full_name": "Changed"})).status_code == 403
         assert (await caregiver.get(f"/api/v1/elders/{elder_id}/caregivers")).status_code == 403
-        other = await client.post("/api/v1/elders", json={"emergency_contact_name": "Test contact", "emergency_contact_phone": "0900000000", "full_name": "Chưa phân công"})
+        other = await client.post("/api/v1/elders", json={"date_of_birth": "1960-01-01", "sex": "FEMALE", "height_cm": 160, "weight_kg": 60, "mobility_level": "INDEPENDENT", "sleep_habits": "Sleep 22:00-06:00", "emergency_contact_name": "Test contact", "emergency_contact_phone": "0900000000", "full_name": "Chưa phân công"})
         assert (await caregiver.get(f"/api/v1/elders/{other.json()['id']}")).status_code == 404
         assert (await caregiver.get("/api/v1/elders", headers={"X-Care-Group-ID": str(uuid.uuid4())})).json()["error"]["code"] == "GROUP_ACCESS_DENIED"
 
@@ -302,8 +302,9 @@ async def test_future_birth_dates_are_rejected_for_creation_and_update(client):
     assert (await client.post("/api/v1/elders", json={"full_name": "Future", "date_of_birth": future})).status_code == 422
     assert (await client.patch(f"/api/v1/elders/{elder_id}", json={"date_of_birth": future})).status_code == 422
     cleared = await client.patch(f"/api/v1/elders/{elder_id}", json={"date_of_birth": None, "diagnosed_conditions": [" A ", "A", ""]})
-    assert cleared.status_code == 200
-    assert cleared.json()["date_of_birth"] is None and cleared.json()["diagnosed_conditions"] == ["A"]
+    assert cleared.status_code == 422
+    cleaned = await client.patch(f"/api/v1/elders/{elder_id}", json={"diagnosed_conditions": [" A ", "A", ""]})
+    assert cleaned.status_code == 200 and cleaned.json()["diagnosed_conditions"] == ["A"]
 
 
 async def test_new_telegram_link_invalidates_older_unused_links(client, db_factory, monkeypatch):

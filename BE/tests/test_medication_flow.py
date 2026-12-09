@@ -46,7 +46,7 @@ async def test_invitation_assignment_schedule_and_idempotent_response(client, db
     elder = await client.post(
         "/api/v1/elders",
         headers=headers,
-        json={
+        json={"sex": "FEMALE", "height_cm": 160, "weight_kg": 60, "mobility_level": "INDEPENDENT", "sleep_habits": "Sleep 22:00-06:00",
             "emergency_contact_name": "Test contact", "emergency_contact_phone": "0900000000", "full_name": "Cu Ong",
             "date_of_birth": "1940-01-01",
             "diagnosed_conditions": ["Tang huyet ap"],

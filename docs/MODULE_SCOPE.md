@@ -97,9 +97,28 @@ Lời mời phải dùng token dùng một lần, có thời hạn, có thể th
 | `GET` | `/elders/{elder_id}` | OWNER / CAREGIVER được phân công | Xem hồ sơ |
 | `PATCH` | `/elders/{elder_id}` | OWNER | Chỉnh sửa hồ sơ |
 
-Các trường ban đầu: `full_name`, `date_of_birth`, `height_cm`, `weight_kg`, `diagnosed_conditions`, `current_medications_note`, `mobility_level`, `sleep_habits`, `emergency_contact_name`, `emergency_contact_phone`.
+Khi tạo hồ sơ, bắt buộc có đủ 9 trường hiển thị: `full_name`, `date_of_birth`, `sex`,
+`height_cm`, `weight_kg`, `mobility_level`, `sleep_habits`, `emergency_contact_name`,
+`emergency_contact_phone`. Số điện thoại gồm đúng 10 chữ số ASCII và bắt đầu bằng `0`.
+Ngày sinh không ở tương lai; chiều cao 30–250 cm, cân nặng 1–400 kg, tối đa 2 chữ số thập phân.
+`diagnosed_conditions` và `current_medications_note` vẫn là thông tin bổ sung.
+API PATCH cho phép bỏ qua trường không thay đổi nhưng không cho xóa trắng các trường bắt buộc.
+Hồ sơ cũ thiếu dữ liệu vẫn đọc được; biểu mẫu yêu cầu bổ sung đủ khi lưu chỉnh sửa.
+
+Biểu mẫu giữ bản nháp trên trình duyệt khi đóng bằng X, Hủy hoặc Escape. Bản nháp và gợi ý
+họ tên được tách theo tài khoản, nhóm và hồ sơ đang sửa; chọn gợi ý khôi phục nội dung đã nhập.
+Lưu thành công hoặc bấm Xóa bản nháp sẽ xóa bản nháp tương ứng. Nếu trình duyệt chặn lưu trữ,
+bản nháp chỉ được giữ trong tab đang mở; không đồng bộ sang máy hoặc trình duyệt khác.
 
 ### Lịch thuốc và xác nhận
+
+Chủ nhóm có thể xóa từng lịch đã ngừng hoặc chọn nhiều lịch để xóa khỏi danh sách.
+API `POST /elders/{elder_id}/medication-schedules/archive` nhận `schedule_ids` (1–100 UUID).
+Hệ thống kiểm tra toàn bộ lựa chọn thuộc đúng hồ sơ và đã ngừng trước khi cập nhật;
+lẫn lịch đang hoạt động hoặc ID không hợp lệ thì cả lượt bị từ chối. Gửi lại cùng lựa chọn
+không tạo thao tác trùng. Lịch được đánh dấu `archived_at`, không hiện trong danh sách sau
+khi tải lại trang; các lần uống, phản hồi, người xác nhận và thông báo cũ vẫn giữ nguyên.
+Migration `20261209_archive_schedules` được launcher áp dụng tự động, không cần xóa database.
 
 | Method | Endpoint | Quyền | Mục đích |
 |---|---|---|---|

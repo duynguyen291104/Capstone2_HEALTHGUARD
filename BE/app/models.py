@@ -313,6 +313,7 @@ class MedicationSchedule(TimestampMixin, Base):
         ForeignKey("users.id", ondelete="SET NULL")
     )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     medication: Mapped[Medication] = relationship(back_populates="schedules")
     assigned_caregiver: Mapped[User | None] = relationship()
@@ -454,7 +455,7 @@ class FallGuardDelivery(Base):
     event_id: Mapped[str] = mapped_column(String(128), nullable=False)
     stage: Mapped[str] = mapped_column(String(80), nullable=False)
     owner_user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    elder_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("elder_profiles.id", ondelete="CASCADE"), nullable=False)
+    elder_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("elder_profiles.id", ondelete="CASCADE"), nullable=True)
     group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("care_groups.id", ondelete="CASCADE"), nullable=False)
     text: Mapped[str] = mapped_column(Text, nullable=False)
     photo: Mapped[bytes | None] = mapped_column(LargeBinary)

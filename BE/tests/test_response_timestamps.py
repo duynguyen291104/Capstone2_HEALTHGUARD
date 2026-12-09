@@ -53,7 +53,7 @@ async def test_sqlite_api_invites_and_nested_dose_history_return_explicit_utc(cl
     timestamp(listing.json()[0]["created_at"])
     members = await client.get("/api/v1/care-groups/current/members")
     timestamp(members.json()[0]["joined_at"])
-    elder = await client.post("/api/v1/elders", json={"emergency_contact_name": "Test contact", "emergency_contact_phone": "0900000000", "full_name": "Bà mẫu"})
+    elder = await client.post("/api/v1/elders", json={"date_of_birth": "1960-01-01", "sex": "FEMALE", "height_cm": 160, "weight_kg": 60, "mobility_level": "INDEPENDENT", "sleep_habits": "Sleep 22:00-06:00", "emergency_contact_name": "Test contact", "emergency_contact_phone": "0900000000", "full_name": "Bà mẫu"})
     timestamp(elder.json()["created_at"])
     timestamp(elder.json()["updated_at"])
     schedule = await client.post(f"/api/v1/elders/{elder.json()['id']}/medication-schedules", json={

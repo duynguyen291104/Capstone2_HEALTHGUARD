@@ -81,7 +81,7 @@ async def test_owner_cannot_access_another_households_elder(client):
     elder = await client.post(
         "/api/v1/elders",
         headers={"X-Care-Group-ID": first_group},
-        json={"emergency_contact_name": "Test contact", "emergency_contact_phone": "0900000000", "full_name": "Cu Ba", "diagnosed_conditions": ["Tang huyet ap"]},
+        json={"date_of_birth": "1960-01-01", "sex": "FEMALE", "height_cm": 160, "weight_kg": 60, "mobility_level": "INDEPENDENT", "sleep_habits": "Sleep 22:00-06:00", "emergency_contact_name": "Test contact", "emergency_contact_phone": "0900000000", "full_name": "Cu Ba", "diagnosed_conditions": ["Tang huyet ap"]},
     )
     assert elder.status_code == 201
     elder_id = elder.json()["id"]

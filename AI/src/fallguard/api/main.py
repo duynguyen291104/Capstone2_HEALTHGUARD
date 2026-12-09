@@ -351,7 +351,7 @@ def create_app(
     ) -> dict[str, Any]:
         notification_context, verified_care = care_context(http_request)
         if verified_care:
-            request.person_id = verified_care["elder_id"]
+            request.person_id = verified_care.get("elder_id") or f"group:{verified_care['group_id']}"
         pipeline = InferencePipeline(
             classifier=selected_classifier,
             pose_estimator=selected_pose,
@@ -472,7 +472,7 @@ def create_app(
     ) -> dict[str, Any]:
         notification_context, verified_care = await run_in_threadpool(care_context, http_request)
         if verified_care:
-            person_id = verified_care["elder_id"]
+            person_id = verified_care.get("elder_id") or f"group:{verified_care['group_id']}"
         suffix = Path(file.filename or "upload.mp4").suffix.lower()
         if suffix not in ALLOWED_VIDEO_SUFFIXES:
             raise HTTPException(

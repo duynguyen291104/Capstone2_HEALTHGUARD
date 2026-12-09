@@ -14,12 +14,15 @@ export function NotificationsPage() {
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [deliveryNotice, setDeliveryNotice] = useState("");
 
   async function createLink() {
-    if (creating || checking) return;
+    if (creating || checking || testing) return;
     setCreating(true);
     setLink(null);
     setError("");
+    setDeliveryNotice("");
     try {
       setLink(await authApi.createTelegramLink());
     } catch (caught) {
@@ -30,15 +33,31 @@ export function NotificationsPage() {
   }
 
   async function checkConnection() {
-    if (checking || creating) return;
+    if (checking || creating || testing) return;
     setChecking(true);
     setError("");
     try {
       await refresh();
+      setLink(null);
     } catch (caught) {
       setError(getErrorMessage(caught));
     } finally {
       setChecking(false);
+    }
+  }
+
+  async function testDelivery() {
+    if (testing || creating || checking) return;
+    setTesting(true);
+    setError("");
+    setDeliveryNotice("");
+    try {
+      const result = await authApi.testTelegram();
+      setDeliveryNotice(result.message);
+    } catch (caught) {
+      setError(getErrorMessage(caught));
+    } finally {
+      setTesting(false);
     }
   }
 
@@ -60,8 +79,9 @@ export function NotificationsPage() {
         <ErrorNotice message="Máy chủ chưa cấu hình đủ thông tin để liên kết Telegram. Hãy hoàn tất cấu hình bot trước khi tạo liên kết." />
       ) : null}
       {user?.telegram_linked ? (
-        <SuccessNotice message="Tài khoản này đã được liên kết với Telegram." />
+        <SuccessNotice message="Đã lưu liên kết Telegram cho tài khoản đang đăng nhập. Chọn Gửi tin kiểm tra để xác minh bot gửi được tin." />
       ) : null}
+      {deliveryNotice ? <SuccessNotice message={deliveryNotice} /> : null}
 
       <section className="notification-connect-card">
         <span className="notification-connect-card__icon"><Send size={27} aria-hidden="true" /></span>
@@ -78,17 +98,18 @@ export function NotificationsPage() {
           </div>
 
           <div className="notification-connect-card__actions">
-            {!user?.telegram_linked ? (
-              <Button type="button" onClick={createLink} loading={creating} disabled={checking || user?.telegram_link_configured === false}>
-                <BellRing size={18} aria-hidden="true" /> Tạo liên kết Telegram
+              <Button type="button" onClick={createLink} loading={creating} disabled={checking || testing || user?.telegram_link_configured === false}>
+                <BellRing size={18} aria-hidden="true" /> {user?.telegram_linked ? "Liên kết lại / đổi Telegram" : "Tạo liên kết Telegram"}
               </Button>
-            ) : null}
-            <Button type="button" variant="secondary" onClick={checkConnection} loading={checking} disabled={creating}>
+            <Button type="button" variant="secondary" onClick={checkConnection} loading={checking} disabled={creating || testing}>
               <RefreshCw size={17} aria-hidden="true" /> Kiểm tra lại trạng thái
+            </Button>
+            <Button type="button" variant="secondary" onClick={testDelivery} loading={testing} disabled={creating || checking || !user?.telegram_linked || user?.telegram_delivery_configured === false}>
+              <Send size={17} aria-hidden="true" /> Gửi tin kiểm tra
             </Button>
           </div>
 
-          {link && !user?.telegram_linked ? (
+          {link ? (
             <div className="telegram-link-result" role="status">
               <div>
                 <strong>Liên kết đã sẵn sàng</strong>
@@ -99,7 +120,7 @@ export function NotificationsPage() {
                   rows={2}
                   value={`/start ${new URL(link.deep_link).searchParams.get("start") ?? ""}`}
                   onFocus={(event) => event.currentTarget.select()}
-                  hint="Nếu bot chỉ nhận /start, hãy sao chép nguyên lệnh có mã ở trên và dán vào cuộc trò chuyện với bot trước khi hết hạn."
+                  hint="Gửi nguyên lệnh có mã. Nếu bot báo Telegram đang gắn với tài khoản khác, chỉ bấm Chuyển liên kết khi chính bạn vừa yêu cầu. Sau đó kiểm tra lại trạng thái trên web."
                 />
               </div>
               <a className="button button--primary" href={link.deep_link} target="_blank" rel="noreferrer">

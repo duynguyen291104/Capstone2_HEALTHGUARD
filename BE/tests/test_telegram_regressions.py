@@ -118,7 +118,9 @@ async def test_webhook_only_links_private_chat_and_latest_unused_code(client, db
     another_link = await client.post("/api/v1/auth/telegram-link")
     another_code = another_link.json()["deep_link"].split("?start=")[1]
     duplicate_chat = await client.post(url, headers=headers, json=message(another_code))
-    assert duplicate_chat.json()["message"] == "chat already linked"
+    assert duplicate_chat.json()["message"] == "confirmation required"
+    assert "CHƯA" in sent[-1]["text"]
+    assert sent[-1]["reply_markup"]["inline_keyboard"][0][0]["text"] == "Chuyển liên kết"
     async with db_factory() as db:
         user = await db.get(User, uuid.UUID(another.json()["user"]["id"]))
         assert user.telegram_chat_id is None

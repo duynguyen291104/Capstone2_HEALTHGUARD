@@ -229,9 +229,10 @@ def test_bare_start_explains_linking_and_only_a_valid_code_binds_the_account(cal
     from app.models import TelegramLinkCode
     from app.routers import integrations
     from app.security import hash_invitation_token
+    from app.services import telegram_link
 
     c = calendar
-    monkeypatch.setattr(integrations, "datetime", c.clock)
+    monkeypatch.setattr(telegram_link, "datetime", c.clock)
     monkeypatch.setattr(get_settings(), "telegram_webhook_secret", "fake-webhook-secret")
     send = AsyncMock(return_value=telegram.TelegramResult(True))
     monkeypatch.setattr(integrations.telegram_client, "send_message", send)
@@ -246,7 +247,7 @@ def test_bare_start_explains_linking_and_only_a_valid_code_binds_the_account(cal
     update["message"]["text"] = f"/start {raw_code}"
     assert complete(integrations.telegram_webhook(update, c.db, "fake-webhook-secret")).message == "linked"
     assert c.owner.telegram_chat_id == "12345" and code.used_at is not None
-    assert send.await_args.kwargs["text"] == "Đã liên kết Telegram với tài khoản HealthGuard."
+    assert f"Đã liên kết Telegram với tài khoản HealthGuard: {c.owner.full_name}." in send.await_args.kwargs["text"]
     update["message"]["text"] = "/start"
     assert complete(integrations.telegram_webhook(update, c.db, "fake-webhook-secret")).message == "already linked"
     assert c.owner.telegram_chat_id == "12345" and send.await_count == 3

@@ -15,7 +15,7 @@ async def register(client, name):
 async def test_room_code_admits_caregiver_without_elder_access(client):
     await register(client, "room-owner")
     await client.post("/api/v1/care-groups", json={"name": "Test household"})
-    elder = await client.post("/api/v1/elders", json={
+    elder = await client.post("/api/v1/elders", json={"date_of_birth": "1960-01-01", "sex": "FEMALE", "height_cm": 160, "weight_kg": 60, "mobility_level": "INDEPENDENT", "sleep_habits": "Sleep 22:00-06:00",
         "full_name": "Test elder", "emergency_contact_name": "Test contact", "emergency_contact_phone": "0900000000",
     })
     assert elder.status_code == 201
@@ -56,7 +56,7 @@ async def test_elder_requires_valid_emergency_contact(client):
     await register(client, "contact-owner")
     await client.post("/api/v1/care-groups", json={"name": "Test household"})
     path = "/api/v1/elders"
-    valid = {"full_name": "Test elder", "emergency_contact_name": "Test contact", "emergency_contact_phone": "+84 900 000 000"}
+    valid = {"date_of_birth": "1960-01-01", "sex": "FEMALE", "height_cm": 160, "weight_kg": 60, "mobility_level": "INDEPENDENT", "sleep_habits": "Sleep 22:00-06:00", "full_name": "Test elder", "emergency_contact_name": "Test contact", "emergency_contact_phone": "0900000000"}
     for field in ("emergency_contact_name", "emergency_contact_phone"):
         assert (await client.post(path, json={key: value for key, value in valid.items() if key != field})).status_code == 422
         assert (await client.post(path, json={**valid, field: "   "})).status_code == 422

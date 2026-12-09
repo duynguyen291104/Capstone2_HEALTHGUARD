@@ -150,8 +150,9 @@ def test_integrated_app_blocks_inference_without_profile_and_starts_no_ai_poller
         assert client.post("/v1/integrations/telegram/update", json={}).status_code == 403
 
 
+@pytest.mark.parametrize("group_workspace", [False, True])
 def test_video_inference_binds_authenticated_profile_and_does_not_expose_grant(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, group_workspace
 ):
     from fastapi.testclient import TestClient
     from test_api import FakeVideoProcessor
@@ -170,7 +171,7 @@ def test_video_inference_binds_authenticated_profile_and_does_not_expose_grant(
         payload = kwargs["json"]
         payloads.append(payload)
         result = (
-            {"elder_id": "bound-elder-A", "elder_name": "Elder A", "authorized": True}
+            {"elder_id": None if group_workspace else "bound-elder-A", "group_id": "family-A", "elder_name": "Elder A", "authorized": True}
             if url.endswith("/context")
             else {"ok": True}
         )
@@ -193,7 +194,7 @@ def test_video_inference_binds_authenticated_profile_and_does_not_expose_grant(
             files={"file": ("clip.mp4", b"fake", "video/mp4")},
         )
         assert response.status_code == 200, response.text
-        assert response.json()["person_id"] == "bound-elder-A"
+        assert response.json()["person_id"] == ("group:family-A" if group_workspace else "bound-elder-A")
         stored = store.get_event("FALL-VIDEO-001")
         assert stored["metadata"]["healthguard_context"] == "signed-owner-A"
         app.state.telegram.flush()
@@ -207,7 +208,8 @@ def test_video_inference_binds_authenticated_profile_and_does_not_expose_grant(
         assert feedback.status_code == 200 and "signed-owner-A" not in feedback.text
 
 
-def test_live_confirmation_escalation_and_callback_keep_original_owner(tmp_path, monkeypatch):
+@pytest.mark.parametrize("group_workspace", [False, True])
+def test_live_confirmation_escalation_and_callback_keep_original_owner(tmp_path, monkeypatch, group_workspace):
     from test_live import Harness
 
     monkeypatch.setenv("HEALTHGUARD_INTEGRATED", "1")
@@ -219,7 +221,8 @@ def test_live_confirmation_escalation_and_callback_keep_original_owner(tmp_path,
         payloads.append(payload)
         result = (
             {
-                "elder_id": "bound-elder-A",
+                "elder_id": None if group_workspace else "bound-elder-A",
+                "group_id": "family-A",
                 "elder_name": "Elder A",
                 "authorized": payload.get("chat_id") in (None, "10101"),
             }
@@ -239,7 +242,7 @@ def test_live_confirmation_escalation_and_callback_keep_original_owner(tmp_path,
         assert response.status_code == 200, response.text
         harness.monitor.join(10)
         events = harness.store.list_events()
-        assert events and events[0]["person_id"] == "bound-elder-A"
+        assert events and events[0]["person_id"] == ("group:family-A" if group_workspace else "bound-elder-A")
         assert events[0]["metadata"]["healthguard_context"] == "signed-owner-A"
         event_id = events[0]["event_id"]
         harness.alerts.tick(harness.alerts._clock() + 31)

@@ -176,14 +176,14 @@ class InvitationOut(ORMModel):
 
 class ElderCreate(BaseModel):
     full_name: Name
-    date_of_birth: date | None = None
-    sex: Sex = Sex.UNDISCLOSED
-    height_cm: Decimal | None = Field(default=None, gt=0, le=300, max_digits=5, decimal_places=2)
-    weight_kg: Decimal | None = Field(default=None, gt=0, le=1000, max_digits=5, decimal_places=2)
+    date_of_birth: date
+    sex: Sex
+    height_cm: Decimal = Field(ge=30, le=250, max_digits=5, decimal_places=2)
+    weight_kg: Decimal = Field(ge=1, le=400, max_digits=5, decimal_places=2)
     diagnosed_conditions: list[str] = Field(default_factory=list, max_length=100)
     current_medications_note: str | None = Field(default=None, max_length=3000)
-    mobility_level: MobilityLevel | None = None
-    sleep_habits: str | None = Field(default=None, max_length=2000)
+    mobility_level: MobilityLevel
+    sleep_habits: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
     emergency_contact_name: Name
     emergency_contact_phone: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=30)]
 
@@ -192,14 +192,23 @@ class ElderCreate(BaseModel):
     def validate_contact_phone(cls, value: str) -> str:
         import re
 
-        if not re.fullmatch(r"\+?[0-9 ().-]+", value) or not 8 <= sum(char.isdigit() for char in value) <= 15:
-            raise ValueError("Số điện thoại khẩn cấp cần có từ 8 đến 15 chữ số")
+        if not re.fullmatch(r"0[0-9]{9}", value):
+            raise ValueError("Số điện thoại khẩn cấp phải gồm đúng 10 chữ số và bắt đầu bằng 0")
+        return value
+
+    @field_validator("sex")
+    @classmethod
+    def validate_sex(cls, value: Sex) -> Sex:
+        if value == Sex.UNDISCLOSED:
+            raise ValueError("Hãy chọn giới tính")
         return value
 
     @field_validator("date_of_birth")
     @classmethod
     def validate_birth_date(cls, value: date | None) -> date | None:
-        if value is not None and value > date.today():
+        if value is None:
+            raise ValueError("Hãy nhập ngày sinh")
+        if value > datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date():
             raise ValueError("date_of_birth must not be in the future")
         return value
 
@@ -216,8 +225,8 @@ class ElderUpdate(BaseModel):
     full_name: Name | None = None
     date_of_birth: date | None = None
     sex: Sex | None = None
-    height_cm: Decimal | None = Field(default=None, gt=0, le=300, max_digits=5, decimal_places=2)
-    weight_kg: Decimal | None = Field(default=None, gt=0, le=1000, max_digits=5, decimal_places=2)
+    height_cm: Decimal | None = Field(default=None, ge=30, le=250, max_digits=5, decimal_places=2)
+    weight_kg: Decimal | None = Field(default=None, ge=1, le=400, max_digits=5, decimal_places=2)
     diagnosed_conditions: list[str] | None = Field(default=None, max_length=100)
     current_medications_note: str | None = Field(default=None, max_length=3000)
     mobility_level: MobilityLevel | None = None
@@ -239,11 +248,25 @@ class ElderUpdate(BaseModel):
     def validate_birth_date(cls, value: date | None) -> date | None:
         return ElderCreate.validate_birth_date(value)
 
+    @field_validator("sex")
+    @classmethod
+    def validate_sex(cls, value: Sex | None) -> Sex:
+        if value is None:
+            raise ValueError("Hãy chọn giới tính")
+        return ElderCreate.validate_sex(value)
+
+    @field_validator("sleep_habits")
+    @classmethod
+    def validate_sleep_habits(cls, value: str | None) -> str:
+        if not value or not value.strip():
+            raise ValueError("Hãy nhập thói quen ngủ")
+        return value.strip()
+
     @model_validator(mode="before")
     @classmethod
     def reject_null_for_required_fields(cls, value: object) -> object:
         if isinstance(value, dict):
-            required = {"full_name", "sex", "diagnosed_conditions", "is_active"}
+            required = {"full_name", "date_of_birth", "sex", "height_cm", "weight_kg", "mobility_level", "sleep_habits", "diagnosed_conditions", "is_active"}
             invalid = sorted(field for field in required if field in value and value[field] is None)
             if invalid:
                 raise ValueError(f"These fields cannot be null: {', '.join(invalid)}")
@@ -407,6 +430,11 @@ class ScheduleUpdate(BaseModel):
     @classmethod
     def validate_timezone(cls, value: str | None) -> str | None:
         return ScheduleCreate.validate_timezone(value) if value is not None else None
+
+
+class ScheduleArchiveRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    schedule_ids: list[uuid.UUID] = Field(min_length=1, max_length=100)
 
 
 class ScheduleOut(ResponseModel):

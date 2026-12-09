@@ -60,7 +60,7 @@ def register_live_routes(
                 context = alerts.telegram.validate_context(token)
             except ValueError as error:
                 raise HTTPException(status_code=403, detail=str(error)) from None
-            request.person_id = context["elder_id"]
+            request.person_id = context.get("elder_id") or f"group:{context['group_id']}"
             options["notification_context"] = token
         try:
             source = resolve_source(request.source, settings.live, base_dir=base_dir)

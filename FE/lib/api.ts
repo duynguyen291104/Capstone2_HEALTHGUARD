@@ -165,6 +165,7 @@ export const authApi = {
     }),
   createTelegramLink: () =>
     request<TelegramLink>("/auth/telegram-link", { method: "POST" }),
+  testTelegram: () => request<{ message: string }>("/auth/telegram-test", { method: "POST" }),
   logout: () => request<void>("/auth/logout", { method: "POST" }),
 };
 
@@ -177,6 +178,7 @@ export const eldersApi = {
 };
 
 export const fallguardApi = {
+  openWorkspace: (section = "/") => request<{ url: string }>(`/fallguard-link?section=${encodeURIComponent(section)}`, { method: "POST" }),
   createLink: (elderId: string, section = "/") => request<{ url: string }>(`/elders/${elderId}/fallguard-link?section=${encodeURIComponent(section)}`, { method: "POST" }),
 };
 
@@ -250,6 +252,8 @@ export const medicationApi = {
   ) => request<MedicationSchedule>(`/medication-schedules/${scheduleId}`, { method: "PATCH", body }),
   stop: (scheduleId: string) =>
     request<void>(`/medication-schedules/${scheduleId}`, { method: "DELETE" }),
+    archive: (elderId: string, scheduleIds: string[]) =>
+      request<void>(`/elders/${elderId}/medication-schedules/archive`, { method: "POST", body: { schedule_ids: scheduleIds } }),
 };
 
 export const dosesApi = {

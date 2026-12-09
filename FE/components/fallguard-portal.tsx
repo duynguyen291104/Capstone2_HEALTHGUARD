@@ -2,9 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
-import { Button, ErrorNotice, PageHeader, SelectField } from "@/components/ui";
-import { eldersApi, fallguardApi, getErrorMessage } from "@/lib/api";
-import type { Elder } from "@/lib/types";
+import { Button, ErrorNotice, PageHeader } from "@/components/ui";
+import { fallguardApi, getErrorMessage } from "@/lib/api";
 
 export function FallGuardPortal({ section, title }: { section: string; title: string }) {
   const { user } = useAuth();
@@ -12,40 +11,22 @@ export function FallGuardPortal({ section, title }: { section: string; title: st
 }
 
 function Workspace({ section, title }: { section: string; title: string }) {
-  const [elders, setElders] = useState<Elder[]>([]);
-  const [elderId, setElderId] = useState("");
   const [url, setUrl] = useState("");
   const [loading, setLoading] = useState(true);
-  const [opening, setOpening] = useState(false);
   const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     let active = true;
-    eldersApi.list().then((items) => { if (active) setElders(items.filter((item) => item.is_active)); })
+    fallguardApi.openWorkspace(section).then((result) => { if (active) setUrl(result.url); })
       .catch((caught) => { if (active) setError(getErrorMessage(caught)); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, []);
-
-  async function open() {
-    if (!elderId || opening) return;
-    setOpening(true); setError(""); setUrl("");
-    try { setUrl((await fallguardApi.createLink(elderId, section)).url); }
-    catch (caught) { setError(getErrorMessage(caught)); }
-    finally { setOpening(false); }
-  }
+  }, [section, retry]);
 
   return <>
-    <PageHeader title={`Giám sát té ngã — ${title}`} description="Chọn hồ sơ được theo dõi. Thông báo được gửi tới Telegram đã liên kết của chủ nhóm." />
-    {error ? <ErrorNotice message={error} /> : null}
-    <section className="ai-portal-controls">
-      <SelectField id="ai-elder" label="Người được chăm sóc" value={elderId} onChange={(event) => { setElderId(event.target.value); setUrl(""); }} disabled={loading || opening}>
-        <option value="">{loading ? "Đang tải hồ sơ…" : "Chọn hồ sơ"}</option>
-        {elders.map((elder) => <option key={elder.id} value={elder.id}>{elder.full_name}</option>)}
-      </SelectField>
-      <Button type="button" loading={opening} disabled={!elderId || loading} onClick={open}>Mở {title}</Button>
-      <p className="field__hint">Dừng phiên camera đang chạy trước khi đổi hồ sơ theo dõi.</p>
-    </section>
-    {url ? <iframe className="ai-portal-frame" title={`FallGuard — ${title}`} src={url} allow="camera; microphone; autoplay; fullscreen" referrerPolicy="no-referrer" /> : <div className="ai-portal-empty">Chọn hồ sơ và nhấn mở để sử dụng {title}.</div>}
+    <PageHeader title={`Giám sát té ngã — ${title}`} description="Thông báo được gửi tới Telegram đã liên kết của chủ nhóm." />
+    {error ? <><ErrorNotice message={error} /><Button type="button" onClick={() => { setError(""); setLoading(true); setRetry((value) => value + 1); }}>Thử lại</Button></> : null}
+    {url ? <iframe className="ai-portal-frame" title={`FallGuard — ${title}`} src={url} allow="camera; microphone; autoplay; fullscreen" referrerPolicy="no-referrer" /> : loading ? <div className="ai-portal-empty" role="status">Đang mở {title}…</div> : null}
   </>;
 }

@@ -7,137 +7,19 @@ import {
   Button,
   EmptyState,
   ErrorNotice,
-  Field,
   Modal,
   PageHeader,
-  SelectField,
   SkeletonList,
-  TextareaField,
 } from "@/components/ui";
 import { eldersApi, getErrorMessage } from "@/lib/api";
 import type { Elder } from "@/lib/types";
-import { isCalendarDate } from "@/lib/workflow";
-
-const emptyForm = {
-  full_name: "",
-  date_of_birth: "",
-  sex: "",
-  height_cm: "",
-  weight_kg: "",
-  mobility_level: "",
-  sleep_habits: "",
-  emergency_contact_name: "",
-  emergency_contact_phone: "",
-};
-
-type ElderFormState = typeof emptyForm;
-
-function toForm(elder?: Elder | null): ElderFormState {
-  if (!elder) return emptyForm;
-  return {
-    full_name: elder.full_name,
-    date_of_birth: elder.date_of_birth ?? "",
-    sex: elder.sex ?? "",
-    height_cm: elder.height_cm?.toString() ?? "",
-    weight_kg: elder.weight_kg?.toString() ?? "",
-    mobility_level: elder.mobility_level ?? "",
-    sleep_habits: elder.sleep_habits ?? "",
-    emergency_contact_name: elder.emergency_contact_name ?? "",
-    emergency_contact_phone: elder.emergency_contact_phone ?? "",
-  };
-}
-
-function nullableNumber(value: string) {
-  return value ? Number(value) : null;
-}
-
-function nullable(value: string) {
-  return value.trim() || null;
-}
+import { ElderForm } from "@/components/elder-form";
+import { elderDraftKey } from "@/lib/elder-profile-form";
 
 function birthYear(date: string | null) {
   if (!date) return "Chưa có ngày sinh";
   const year = new Date(date).getFullYear();
   return Number.isNaN(year) ? "Chưa có ngày sinh" : `Sinh năm ${year}`;
-}
-
-function ElderForm({ elder, onSaved, onClose, onBusyChange }: { elder?: Elder | null; onSaved: (elder: Elder) => void; onClose: () => void; onBusyChange: (busy: boolean) => void }) {
-  const [values, setValues] = useState<ElderFormState>(() => toForm(elder));
-  const [error, setError] = useState("");
-  const [saving, setSaving] = useState(false);
-
-  function update(name: keyof ElderFormState, value: string) {
-    setValues((current) => ({ ...current, [name]: value }));
-  }
-
-  async function submit(event: React.FormEvent) {
-    event.preventDefault();
-    if (saving) return;
-    if (!values.full_name.trim()) return setError("Hãy nhập họ tên người được chăm sóc.");
-    if (values.full_name.trim().length > 150) return setError("Họ tên tối đa 150 ký tự.");
-    if (!values.emergency_contact_name.trim()) return setError("Hãy nhập người liên hệ khẩn cấp.");
-    const contactPhone = values.emergency_contact_phone.trim();
-    const phoneDigits = contactPhone.replace(/[^0-9]/g, "").length;
-    if (!/^\+?[0-9 ().-]+$/.test(contactPhone) || phoneDigits < 8 || phoneDigits > 15) return setError("Số điện thoại khẩn cấp cần có từ 8 đến 15 chữ số.");
-    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
-    if (values.date_of_birth && (!isCalendarDate(values.date_of_birth) || values.date_of_birth > today)) return setError("Ngày sinh phải hợp lệ và không ở tương lai.");
-    setSaving(true);
-    onBusyChange(true);
-    setError("");
-    const body = {
-      full_name: values.full_name.trim(),
-      date_of_birth: nullable(values.date_of_birth),
-      sex: values.sex || "UNDISCLOSED",
-      height_cm: nullableNumber(values.height_cm),
-      weight_kg: nullableNumber(values.weight_kg),
-      mobility_level: nullable(values.mobility_level),
-      sleep_habits: nullable(values.sleep_habits),
-      emergency_contact_name: nullable(values.emergency_contact_name),
-      emergency_contact_phone: nullable(values.emergency_contact_phone),
-    };
-    try {
-      const saved = elder ? await eldersApi.update(elder.id, body) : await eldersApi.create(body);
-      onSaved(saved);
-    } catch (caught) {
-      setError(getErrorMessage(caught));
-    } finally {
-      setSaving(false);
-      onBusyChange(false);
-    }
-  }
-
-  return (
-    <form className="form-grid" onSubmit={submit}>
-      {error ? <div className="form-grid__full"><ErrorNotice message={error} /></div> : null}
-      <Field label="Họ và tên *" maxLength={150} disabled={saving} value={values.full_name} onChange={(event) => update("full_name", event.target.value)} required />
-      <Field label="Ngày sinh" type="date" disabled={saving} max={new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date())} value={values.date_of_birth} onChange={(event) => update("date_of_birth", event.target.value)} />
-      <SelectField label="Giới tính" disabled={saving} value={values.sex} onChange={(event) => update("sex", event.target.value)}>
-        <option value="">Chưa khai báo</option>
-        <option value="UNDISCLOSED">Không cung cấp</option>
-        <option value="MALE">Nam</option>
-        <option value="FEMALE">Nữ</option>
-        <option value="OTHER">Khác</option>
-      </SelectField>
-      <SelectField label="Khả năng đi lại" disabled={saving} value={values.mobility_level} onChange={(event) => update("mobility_level", event.target.value)}>
-        <option value="">Chưa khai báo</option>
-        <option value="INDEPENDENT">Tự đi lại</option>
-        <option value="NEEDS_ASSISTANCE">Cần người hỗ trợ</option>
-        <option value="WHEELCHAIR">Dùng xe lăn</option>
-        <option value="BEDRIDDEN">Nằm tại giường</option>
-      </SelectField>
-      <Field label="Chiều cao (cm)" type="number" disabled={saving} min="30" max="250" step="0.1" value={values.height_cm} onChange={(event) => update("height_cm", event.target.value)} />
-      <Field label="Cân nặng (kg)" type="number" disabled={saving} min="1" max="400" step="0.1" value={values.weight_kg} onChange={(event) => update("weight_kg", event.target.value)} />
-      <TextareaField label="Thói quen ngủ" maxLength={2000} disabled={saving} value={values.sleep_habits} onChange={(event) => update("sleep_habits", event.target.value)} />
-      <div className="field-pair">
-        <Field label="Người liên hệ khẩn cấp *" required maxLength={150} disabled={saving} value={values.emergency_contact_name} onChange={(event) => update("emergency_contact_name", event.target.value)} />
-        <Field label="Số điện thoại khẩn cấp *" required type="tel" maxLength={30} disabled={saving} value={values.emergency_contact_phone} onChange={(event) => update("emergency_contact_phone", event.target.value)} />
-      </div>
-      <div className="form-actions form-grid__full">
-        <Button type="button" variant="secondary" disabled={saving} onClick={onClose}>Hủy</Button>
-        <Button type="submit" loading={saving}>{elder ? "Lưu thay đổi" : "Thêm hồ sơ"}</Button>
-      </div>
-    </form>
-  );
 }
 
 export function EldersPage() {
@@ -207,8 +89,8 @@ export function EldersPage() {
         </div>
       )}
       {editing && isOwner ? (
-        <Modal dismissible={!formBusy} title={editing === "new" ? "Thêm người được chăm sóc" : "Cập nhật hồ sơ"} description="Chỉ nhập thông tin đã được xác nhận; bạn có thể bổ sung sau." onClose={() => { if (!formBusy) setEditing(null); }}>
-          <ElderForm elder={editing === "new" ? null : editing} onSaved={saved} onBusyChange={setFormBusy} onClose={() => { if (!formBusy) setEditing(null); }} />
+        <Modal dismissible={!formBusy} title={editing === "new" ? "Thêm người được chăm sóc" : "Cập nhật hồ sơ"} description="Điền đầy đủ các mục có dấu *. Bản nháp được giữ lại khi đóng cửa sổ." onClose={() => { if (!formBusy) setEditing(null); }}>
+          <ElderForm key={elderDraftKey(user?.id, user?.current_group?.care_group_id, editing === "new" ? "new" : editing.id)} draftKey={elderDraftKey(user?.id, user?.current_group?.care_group_id, editing === "new" ? "new" : editing.id)} elder={editing === "new" ? null : editing} onSaved={saved} onBusyChange={setFormBusy} onClose={() => { if (!formBusy) setEditing(null); }} />
         </Modal>
       ) : null}
     </>

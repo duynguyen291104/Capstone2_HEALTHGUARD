@@ -18,8 +18,11 @@ logger = logging.getLogger("healthguard.worker")
 
 async def run_cycle() -> None:
     # Fall alerts should not wait behind medication generation or its retry batch.
-    async with SessionFactory() as db:
-        await dispatch_fallguard_notifications(db)
+    try:
+        async with SessionFactory() as db:
+            await dispatch_fallguard_notifications(db)
+    except Exception:
+        logger.exception("Fall notification dispatch failed; medication processing will continue")
     async with SessionFactory() as db:
         created = await ensure_occurrences(db)
         processed = await process_due_occurrences(db)

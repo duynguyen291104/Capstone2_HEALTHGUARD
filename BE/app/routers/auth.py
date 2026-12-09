@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
+import time
 
 import jwt
 from fastapi import APIRouter, Cookie, Response, status
@@ -9,7 +10,7 @@ from sqlalchemy.orm import selectinload
 
 from app.audit import add_audit
 from app.config import get_settings
-from app.dependencies import CurrentUser, DbSession
+from app.dependencies import CurrentUser, DbSession, OwnerCtx
 from app.errors import AppError
 from app.models import (
     AuthSession,
@@ -41,9 +42,11 @@ from app.security import (
     new_session_expiry,
     verify_password,
 )
+from app.services.telegram import telegram_client
 
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+_telegram_test_times: dict[str, float] = {}
 
 
 def normalize_email(email: str) -> str:
@@ -273,6 +276,31 @@ async def create_telegram_link(user: CurrentUser, db: DbSession) -> TelegramLink
         deep_link=f"https://t.me/{settings.telegram_bot_username}?start={raw_code}",
         expires_at=expires_at,
     )
+
+
+@router.post("/telegram-test", response_model=MessageOut)
+async def test_telegram_delivery(user: CurrentUser, context: OwnerCtx) -> MessageOut:
+    if not get_settings().telegram_bot_token:
+        raise AppError(503, "TELEGRAM_NOT_CONFIGURED", "Máy chủ chưa cấu hình bot Telegram.")
+    if not user.telegram_chat_id:
+        raise AppError(409, "TELEGRAM_NOT_LINKED", "Tài khoản HealthGuard đang đăng nhập chưa liên kết Telegram. Tạo liên kết mới và hoàn tất xác nhận trong bot.")
+    now = time.monotonic()
+    for ident, timestamp in list(_telegram_test_times.items()):
+        if now - timestamp >= 20:
+            del _telegram_test_times[ident]
+    key = str(user.id)
+    if key in _telegram_test_times:
+        raise AppError(429, "TELEGRAM_TEST_RATE_LIMIT", "Chờ 20 giây trước khi gửi tin kiểm tra tiếp theo.")
+    _telegram_test_times[key] = now
+    result = await telegram_client.send_message(
+        chat_id=user.telegram_chat_id,
+        text=(f"HealthGuard — TIN KIỂM TRA KẾT NỐI\nTài khoản: {user.full_name}\n"
+              "Đây là tin kiểm tra, không phải cảnh báo té ngã hoặc nhắc uống thuốc. "
+              "Nếu bạn nhận được tin này, bot đã gửi được tới Telegram của tài khoản đang đăng nhập."),
+    )
+    if not result.delivered:
+        raise AppError(502, "TELEGRAM_DELIVERY_FAILED", "Chưa gửi được tin kiểm tra. Kiểm tra kết nối mạng của máy chạy dự án, mở lại bot và chọn Start nếu bot đang bị chặn.", fields={"provider_error": result.error})
+    return MessageOut(message="Telegram đã nhận tin kiểm tra cho tài khoản đang đăng nhập. Hãy mở cuộc trò chuyện với bot để kiểm tra. Nhắc thuốc và cảnh báo vẫn cần worker đang chạy.")
 
 
 @router.patch("/me", response_model=AuthOut)
