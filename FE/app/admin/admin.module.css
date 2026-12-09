@@ -1,0 +1,13 @@
+.main { max-width: 1160px; margin: auto; padding: 24px clamp(16px, 4vw, 48px) 60px; }
+.bar, .actions, .filters { display: flex; align-items: center; gap: 12px; }
+.bar { justify-content: space-between; margin-bottom: 38px; }
+.panel { background: var(--surface, white); padding: 24px; border: 1px solid var(--line); border-radius: var(--radius-lg); }
+.filters { align-items: end; flex-wrap: wrap; margin-bottom: 20px; }
+.filters label:first-child { flex: 1; min-width: 180px; }
+.scroll { overflow-x: auto; }
+.scroll table { width: 100%; border-collapse: collapse; text-align: left; }
+.scroll caption { text-align: left; color: var(--muted); margin-bottom: 12px; }
+.scroll td, .scroll th { padding: 12px 8px; border-bottom: 1px solid var(--line); }
+.scroll th, .scroll small { color: var(--muted); }
+.scroll small { display: block; }
+.panel > .actions { margin-top: 16px; }

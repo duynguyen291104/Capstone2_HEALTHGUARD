@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import get_settings
 from app.errors import AppError, app_error_handler, validation_error_handler
 from app.routers import (
+    admin,
     auth,
     care_groups,
     doses,
@@ -30,6 +31,10 @@ async def lifespan(_: FastAPI):
             raise RuntimeError("Set a secure JWT_SECRET before starting production")
         if not settings.cookie_secure:
             raise RuntimeError("COOKIE_SECURE must be true in production")
+    if settings.environment == "development":
+        from app.database import SessionFactory
+        async with SessionFactory() as db:
+            await admin.ensure_demo_admin(db)
     yield
 
 
@@ -46,6 +51,7 @@ app.add_exception_handler(AppError, app_error_handler)
 app.add_exception_handler(RequestValidationError, validation_error_handler)
 
 api_prefix = "/api/v1"
+app.include_router(admin.router, prefix=api_prefix)
 app.include_router(auth.router, prefix=api_prefix)
 app.include_router(care_groups.router, prefix=api_prefix)
 app.include_router(invitations.router, prefix=api_prefix)

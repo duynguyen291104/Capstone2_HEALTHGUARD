@@ -8,6 +8,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 
+from app.routers.admin import ADMIN_EMAIL
 from app.audit import add_audit
 from app.config import get_settings
 from app.dependencies import CurrentUser, DbSession, OwnerCtx
@@ -57,6 +58,7 @@ def user_out(user: User) -> UserOut:
     settings = get_settings()
     return UserOut(
         id=user.id,
+        system_role="ADMIN" if user.is_admin else "USER",
         email=user.email,
         full_name=user.full_name,
         phone=user.phone,
@@ -113,7 +115,7 @@ async def create_login_session(db: DbSession, user: User, response: Response) ->
 @router.post("/register", response_model=AuthOut, status_code=status.HTTP_201_CREATED)
 async def register_account(payload: AccountRegister, response: Response, db: DbSession) -> AuthOut:
     email = normalize_email(str(payload.email))
-    if await db.scalar(select(User.id).where(User.email == email)):
+    if email == ADMIN_EMAIL or await db.scalar(select(User.id).where(User.email == email)):
         raise AppError(409, "EMAIL_ALREADY_EXISTS", "Email này đã được sử dụng")
 
     user = User(
@@ -164,7 +166,7 @@ async def register_caregiver(
         raise AppError(400, "INVITATION_EXPIRED", "Lời mời đã hết hạn")
     if invitation.email != email:
         raise AppError(403, "INVITATION_EMAIL_MISMATCH", "Email không khớp với lời mời")
-    if await db.scalar(select(User.id).where(User.email == email)):
+    if email == ADMIN_EMAIL or await db.scalar(select(User.id).where(User.email == email)):
         raise AppError(409, "EMAIL_ALREADY_EXISTS", "Email này đã được sử dụng")
 
     user = User(
@@ -207,10 +209,14 @@ async def login(payload: LoginRequest, response: Response, db: DbSession) -> Aut
     # validate before a change and create a fresh session after revocation.
     user = await db.scalar(
         select(User)
-        .where(User.email == normalize_email(str(payload.email)))
+        .where(User.email == (ADMIN_EMAIL if payload.email == "admin" else normalize_email(str(payload.email))))
         .with_for_update()
         .execution_options(populate_existing=True)
     )
+    if payload.email == "admin" and user and not user.is_admin:
+        raise AppError(401, "INVALID_CREDENTIALS", "Tài khoản hoặc mật khẩu không đúng")
+    if user and user.is_admin and get_settings().environment == "production" and payload.password == "1":
+        raise AppError(401, "INVALID_CREDENTIALS", "Tài khoản hoặc mật khẩu không đúng")
     if not user or not verify_password(payload.password, user.password_hash) or not user.is_active:
         raise AppError(401, "INVALID_CREDENTIALS", "Email hoặc mật khẩu không đúng")
     await create_login_session(db, user, response)

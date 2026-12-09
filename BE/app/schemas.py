@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, date, datetime, time
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import (
@@ -78,7 +78,7 @@ class PasswordChange(BaseModel):
 
 
 class LoginRequest(BaseModel):
-    email: EmailStr
+    email: EmailStr | Literal["admin"]
     password: str = Field(min_length=1, max_length=128)
 
 
@@ -92,6 +92,7 @@ class TelegramLinkOut(ResponseModel):
 
 
 class UserOut(ORMModel):
+    system_role: Literal["ADMIN", "USER"] = "USER"
     id: uuid.UUID
     email: EmailStr
     full_name: str

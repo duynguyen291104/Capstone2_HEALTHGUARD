@@ -16,6 +16,7 @@ import type {
 type AuthResponse = {
   user: {
     id: string;
+    system_role?: "ADMIN" | "USER";
     full_name: string;
     email: string;
     phone?: string | null;
@@ -265,3 +266,24 @@ export const dosesApi = {
 export function getErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : "Đã có lỗi xảy ra.";
 }
+
+export type ManagedAccount = {
+  id: string;
+  email: string;
+  full_name: string;
+  phone: string | null;
+  is_active: boolean;
+  roles: Array<"OWNER" | "CAREGIVER">;
+};
+
+export const adminApi = {
+  list: (search: string, role: string, page: number, signal: AbortSignal) => {
+    const params = new URLSearchParams({ search, page: String(page) });
+    if (role) params.set("role", role);
+    return request<{ total: number; items: ManagedAccount[] }>(`/admin/accounts?${params}`, { signal });
+  },
+  edit: (id: string, full_name: string, phone: string) =>
+    request<void>(`/admin/accounts/${id}`, { method: "PATCH", body: { full_name, phone: phone || null } }),
+  status: (id: string, is_active: boolean) =>
+    request<void>(`/admin/accounts/${id}/status`, { method: "PUT", body: { is_active } }),
+};

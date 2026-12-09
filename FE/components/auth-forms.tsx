@@ -14,7 +14,7 @@ import type { InvitationInspection } from "@/lib/types";
 import { safeNextPath } from "@/lib/workflow";
 
 const loginSchema = z.object({
-  email: z.string().trim().email("Email chưa đúng định dạng."),
+  email: z.string().trim().pipe(z.union([z.literal("admin"), z.email()], { error: "Nhập email hợp lệ hoặc tên quản trị viên." })),
   password: z.string().min(1, "Hãy nhập mật khẩu.").max(128, "Mật khẩu tối đa 128 ký tự."),
 });
 
@@ -35,7 +35,7 @@ export function LoginForm({ nextPath = "" }: { nextPath?: string }) {
       const user = await authApi.login(values);
       setUser(user);
       const safeNext = safeNextPath(nextPath);
-      router.replace(safeNext || (user.current_group ? "/hom-nay" : "/tao-nhom"));
+      router.replace(user.system_role === "ADMIN" ? "/admin" : safeNext || (user.current_group ? "/hom-nay" : "/tao-nhom"));
     } catch (error) {
       setServerError(getErrorMessage(error));
     }
@@ -50,7 +50,7 @@ export function LoginForm({ nextPath = "" }: { nextPath?: string }) {
       </div>
       {serverError ? <ErrorNotice message={serverError} /> : null}
       <form className="form-stack" onSubmit={handleSubmit(onSubmit)} noValidate>
-        <Field label="Email" type="email" autoComplete="email" placeholder="ten@email.com" error={errors.email?.message} {...register("email")} />
+        <Field label="Email hoặc tên quản trị viên" autoComplete="username" autoCapitalize="none" placeholder="Nhập tài khoản đăng nhập" error={errors.email?.message} {...register("email")} />
         <div className="password-field">
           <Field label="Mật khẩu" type={showPassword ? "text" : "password"} autoComplete="current-password" error={errors.password?.message} {...register("password")} />
           <button type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}>

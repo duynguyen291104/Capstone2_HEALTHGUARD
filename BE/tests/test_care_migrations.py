@@ -42,7 +42,7 @@ def test_migration_upgrades_existing_data_without_destructive_recreation(
         assert "join_code_hash" in {row[1] for row in db.execute("PRAGMA table_info(care_groups)")}
         assert (
             db.execute("SELECT version_num FROM alembic_version").fetchone()[0]
-            == "20261209_group_ai_workspace"
+            == "20261209_admin_role"
         )
         assert "archived_at" in {row[1] for row in db.execute("PRAGMA table_info(medication_schedules)")}
         tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
