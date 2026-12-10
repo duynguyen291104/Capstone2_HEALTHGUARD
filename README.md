@@ -153,7 +153,7 @@ Mở `http://localhost:3000`.
 2. Đặt tên và tạo nhóm chăm sóc ở màn hình tiếp theo; tài khoản trở thành `OWNER`.
 3. Tạo hồ sơ người được chăm sóc.
 4. Tạo lời mời và sao chép đường dẫn mời.
-5. Mở đường dẫn ở cửa sổ ẩn danh. Người chăm sóc có thể tạo tài khoản mới hoặc đăng nhập tài khoản chưa thuộc nhóm để chấp nhận lời mời.
+5. Mở đường dẫn ở cửa sổ ẩn danh. Người chăm sóc có thể tạo tài khoản mới hoặc đăng nhập bằng email được mời để tham gia nhóm.
 6. Chủ nhà phân công người chăm sóc cho hồ sơ và chọn từng quyền.
 7. Chủ nhà tạo lịch thuốc.
 8. Chạy worker một chu kỳ hoặc chờ tới giờ đã đặt.

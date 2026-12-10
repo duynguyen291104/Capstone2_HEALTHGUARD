@@ -562,6 +562,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .dose-card__status > span { display: flex; flex-direction: column; }
 .dose-card__status strong { color: var(--ink); font-size: 12px; }
 .dose-card__status small { font-size: 12px; }
+.dose-card__delay { color: var(--warning); font-weight: 700; }
 .dose-card--administered .dose-card__status { color: var(--success); }
 .dose-card--cannot_administer .dose-card__status, .dose-card--unconfirmed .dose-card__status { color: var(--warning); }
 .dose-card__actions { display: flex; gap: 8px; }

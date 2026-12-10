@@ -25,6 +25,14 @@ export function responseActorName(
   return `Tài khoản ${response.responded_by_user_id.slice(0, 8)}`;
 }
 
+export function doseDelayLabel(scheduledFor: string, administeredAt?: string | null): string | null {
+  if (!administeredAt) return null;
+  const delay = Date.parse(administeredAt) - Date.parse(scheduledFor);
+  if (!Number.isFinite(delay) || delay <= 0) return null;
+  const minutes = Math.floor(delay / 60_000);
+  return minutes === 0 ? "Trễ dưới 1 phút" : `Trễ ${minutes} phút`;
+}
+
 export function isCalendarDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(`${value}T00:00:00Z`);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { AuthGate, useAuth } from "@/components/auth-provider";
 import { Brand } from "@/components/brand";
@@ -9,7 +9,6 @@ import { adminApi, authApi, getErrorMessage, type ManagedAccount } from "@/lib/a
 import styles from "./admin.module.css";
 
 const roleLabels = { OWNER: "Chủ nhóm", CAREGIVER: "Người chăm sóc" };
-type Action = { kind: "edit" | "status"; account: ManagedAccount };
 
 function Accounts() {
   const { setUser } = useAuth();
@@ -20,7 +19,7 @@ function Accounts() {
   const [version, setVersion] = useState(0);
   const [result, setResult] = useState<{total: number; items: ManagedAccount[]} | null>(null);
   const [error, setError] = useState("");
-  const [action, setAction] = useState<Action | null>(null);
+  const [selectedAccount, setSelectedAccount] = useState<ManagedAccount | null>(null);
   const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -40,26 +39,22 @@ function Accounts() {
     setResult(null);
   }
 
-  function open(kind: Action["kind"], account: ManagedAccount) {
+  function confirmStatusChange(account: ManagedAccount) {
     setActionError("");
     setNotice("");
-    setAction({kind, account});
+    setSelectedAccount(account);
   }
 
-  async function save(event: React.FormEvent<HTMLFormElement>) {
+  async function saveStatus(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!action || busy) return;
-    const form = new FormData(event.currentTarget);
+    if (!selectedAccount || busy) return;
+    const isActive = !selectedAccount.is_active;
     setBusy(true);
     setActionError("");
     try {
-      if (action.kind === "edit") {
-        await adminApi.edit(action.account.id, String(form.get("name")).trim(), String(form.get("phone")).trim());
-      } else {
-        await adminApi.status(action.account.id, !action.account.is_active);
-      }
-      setNotice(`Đã cập nhật tài khoản ${action.account.email}.`);
-      setAction(null);
+      await adminApi.status(selectedAccount.id, isActive);
+      setNotice(`Đã ${isActive ? "mở khóa" : "khóa"} tài khoản ${selectedAccount.email}.`);
+      setSelectedAccount(null);
       resetList();
       setVersion(v => v + 1);
     } catch (reason) { setActionError(getErrorMessage(reason)); }
@@ -91,8 +86,7 @@ function Accounts() {
             <td><strong>{a.full_name}</strong><small>{a.email}</small></td><td>{a.phone || "—"}</td>
             <td>{a.roles.map(r => roleLabels[r]).join(", ") || "Chưa tham gia nhóm"}</td>
             <td>{a.is_active ? "Đang hoạt động" : "Đã khóa"}</td>
-            <td><div className={styles.actions}><Button variant="secondary" onClick={() => open("edit", a)}>Sửa</Button>
-              <Button variant="secondary" onClick={() => open("status", a)}>{a.is_active ? "Khóa" : "Mở khóa"}</Button></div></td>
+            <td><Button variant="secondary" onClick={() => confirmStatusChange(a)}>{a.is_active ? "Khóa" : "Mở khóa"}</Button></td>
           </tr>)}</tbody></table></div>
         {!result.items.length && <p>Không tìm thấy tài khoản phù hợp.</p>}
         {result.total > 25 && <div className={styles.actions}>
@@ -102,16 +96,13 @@ function Accounts() {
         </div>}
       </> : !error && <p role="status">Đang tải tài khoản…</p>}
     </section>
-    {action && <Modal title={action.kind === "edit" ? "Sửa thông tin tài khoản" : action.account.is_active ? "Khóa tài khoản" : "Mở khóa tài khoản"}
-        description={action.account.email} dismissible={!busy} onClose={() => setAction(null)}>
-      <form className="form-stack" onSubmit={save}>
+    {selectedAccount && <Modal title={selectedAccount.is_active ? "Khóa tài khoản" : "Mở khóa tài khoản"}
+        description={selectedAccount.email} dismissible={!busy} onClose={() => setSelectedAccount(null)}>
+      <form className="form-stack" onSubmit={saveStatus}>
         {actionError && <ErrorNotice message={actionError} />}
-        {action.kind === "edit" ? <>
-          <Field label="Họ tên" name="name" defaultValue={action.account.full_name} required maxLength={150} />
-          <Field label="Điện thoại" name="phone" type="tel" defaultValue={action.account.phone ?? ""} maxLength={30} />
-        </> : <p>{action.account.is_active ? "Các phiên đăng nhập của tài khoản này sẽ kết thúc." : "Người dùng sẽ có thể đăng nhập lại."}</p>}
-        <div className={styles.actions}><Button type="button" variant="secondary" disabled={busy} onClick={() => setAction(null)}>Hủy</Button>
-          <Button type="submit" loading={busy}>{action.kind === "edit" ? "Lưu thay đổi" : "Xác nhận"}</Button></div>
+        <p>{selectedAccount.is_active ? "Các phiên đăng nhập của tài khoản này sẽ kết thúc." : "Người dùng sẽ có thể đăng nhập lại."}</p>
+        <div className={styles.actions}><Button type="button" variant="secondary" disabled={busy} onClick={() => setSelectedAccount(null)}>Hủy</Button>
+          <Button type="submit" loading={busy}>Xác nhận</Button></div>
       </form>
     </Modal>}
   </main>;

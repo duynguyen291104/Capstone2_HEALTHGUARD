@@ -59,6 +59,28 @@ test("disabled browser storage does not prevent cookie login; stale group is not
   assert.doesNotThrow(() => api.storeGroupId("current-group"));
 });
 
+test("workspace requests use this tab's selected group even after another tab changes storage", async () => {
+  let saved = "home";
+  const storage = { getItem: () => saved, setItem: (_key, value) => { saved = value; }, removeItem() { saved = null; } };
+  const requested = [];
+  const auth = {
+    user: { id: "demo-user", email: "demo@example.com" },
+    groups: [{ id: "home", name: "Home", role: "OWNER" }, { id: "work", name: "Work", role: "CAREGIVER" }],
+    default_group_id: "home",
+  };
+  const { api } = apiHarness(async (url, options) => {
+    requested.push(options.headers.get("X-Care-Group-ID"));
+    return new Response(JSON.stringify(url.endsWith("/auth/me") ? auth : []));
+  }, storage);
+  const selected = await api.authApi.me("work");
+  assert.equal(selected.current_group.role, "CAREGIVER");
+  api.storeGroupId(selected.current_group.care_group_id);
+  saved = "home";
+  assert.equal((await api.authApi.me("unknown")).current_group.care_group_id, "work");
+  await api.eldersApi.list();
+  assert.deepEqual(requested, ["home", "work", "work"]);
+});
+
 test("per-slot idempotency key is preserved on both initial creation and retry", async () => {
   const keys = [];
   const { api } = apiHarness(async (_url, options) => { keys.push(options.headers.get("Idempotency-Key")); return new Response(JSON.stringify({ id: "same-schedule" })); });

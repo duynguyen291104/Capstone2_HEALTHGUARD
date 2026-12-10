@@ -3,7 +3,18 @@ import { webcrypto } from "node:crypto";
 import { test } from "node:test";
 import { loadTs } from "./load-ts.mjs";
 
-const { RequestSequence, isCalendarDate, safeNextPath, validatePasswordChange, validateScheduleValues, firstScheduleDate, createRequestKey, responseActorName } = loadTs("lib/workflow.ts");
+const { RequestSequence, isCalendarDate, safeNextPath, validatePasswordChange, validateScheduleValues, firstScheduleDate, createRequestKey, responseActorName, doseDelayLabel } = loadTs("lib/workflow.ts");
+
+test("dose delay compares the actual administration time with the scheduled time", () => {
+  const scheduled = "2026-12-10T12:50:00+07:00";
+  assert.equal(doseDelayLabel(scheduled, "2026-12-10T05:49:59Z"), null);
+  assert.equal(doseDelayLabel(scheduled, "2026-12-10T05:50:00Z"), null);
+  assert.equal(doseDelayLabel(scheduled, "2026-12-10T05:50:45Z"), "Trễ dưới 1 phút");
+  assert.equal(doseDelayLabel(scheduled, "2026-12-10T05:51:30Z"), "Trễ 1 phút");
+  assert.equal(doseDelayLabel(scheduled, "2026-12-10T05:52:00Z"), "Trễ 2 phút");
+  assert.equal(doseDelayLabel(scheduled, null), null);
+  assert.equal(doseDelayLabel("2026-12-10T23:59:00+07:00", "2026-12-11T00:02:00+07:00"), "Trễ 3 phút");
+});
 
 test("latest page response wins; logout invalidates an earlier auth refresh", () => {
   const sequence = new RequestSequence();

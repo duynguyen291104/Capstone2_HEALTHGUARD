@@ -372,7 +372,7 @@ async def dispatch_notifications(
         ).date().isoformat()
         url = (
             f"{settings.frontend_base_url.rstrip('/')}/hom-nay"
-            f"?date={local_date}&occurrence={attempt.occurrence_id}"
+            f"?date={local_date}&occurrence={attempt.occurrence_id}&group={schedule.medication.elder.group_id}"
         )
         result = await telegram_client.send_message(
             chat_id=attempt.recipient.telegram_chat_id,

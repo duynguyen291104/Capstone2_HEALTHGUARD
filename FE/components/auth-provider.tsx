@@ -11,8 +11,9 @@ type AuthContextValue = {
   user: CurrentUser | null;
   loading: boolean;
   error: string;
-  refresh: () => Promise<void>;
+  refresh: (preferredGroupId?: string) => Promise<void>;
   setUser: (user: CurrentUser | null) => void;
+  selectGroup: (groupId: string) => void;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -35,12 +36,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     storeGroupId(next?.current_group?.care_group_id ?? null);
   }, []);
 
-  const refresh = useCallback(async () => {
+  const selectGroup = useCallback((groupId: string) => {
+    const current = userRef.current;
+    const membership = current?.groups.find((group) => group.care_group_id === groupId);
+    if (current && membership && current.current_group?.care_group_id !== groupId) {
+      setUser({ ...current, current_group: membership });
+    }
+  }, [setUser]);
+
+  const refresh = useCallback(async (preferredGroupId?: string) => {
     const version = requests.current.start();
     if (!userRef.current) setLoading(true);
     setError("");
     try {
-      const next = await authApi.me();
+      const next = await authApi.me(preferredGroupId);
       if (!requests.current.isCurrent(version)) return;
       if (userRef.current?.id !== next.id || userRef.current?.current_group?.care_group_id !== next.current_group?.care_group_id) markAuthChanged();
       userRef.current = next;
@@ -85,8 +94,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [refresh, setUser]);
 
   const value = useMemo(
-    () => ({ user, loading, error, refresh, setUser }),
-    [user, loading, error, refresh, setUser],
+    () => ({ user, loading, error, refresh, setUser, selectGroup }),
+    [user, loading, error, refresh, setUser, selectGroup],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

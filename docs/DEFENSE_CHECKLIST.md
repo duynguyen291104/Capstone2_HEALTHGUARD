@@ -16,7 +16,7 @@ Phạm vi: tài khoản, nhóm/lời mời, phân quyền theo hồ sơ, lịch 
 | Xác nhận lần dùng | Có | Cần quyền xác nhận, quyền xem thuốc; không được xác nhận lần đã giao riêng cho người khác |
 | Sửa thông tin/đổi mật khẩu/liên kết Telegram | Tài khoản của mình | Tài khoản của mình |
 
-Ẩn nút ở web không phải biện pháp bảo mật duy nhất: API luôn kiểm tra phiên, nhóm và quyền hiện tại. Mỗi tài khoản hiện chỉ thuộc một nhóm. Lời mời chưa phải phân công hồ sơ.
+API kiểm tra phiên, nhóm và vai trò hiện tại. Một tài khoản có thể làm chủ một nhóm gia đình và tham gia các nhóm khác với vai trò người chăm sóc. Quyền xem hồ sơ của người chăm sóc được cấp qua phân công.
 
 ## Các tình huống quan trọng
 

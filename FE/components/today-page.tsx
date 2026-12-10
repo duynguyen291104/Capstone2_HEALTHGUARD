@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, EmptyState, ErrorNotice, Modal, PageHeader, SelectField, SkeletonList, TextareaField } from "@/components/ui";
 import { dosesApi, getErrorMessage } from "@/lib/api";
 import type { DoseOccurrence, DoseStatus } from "@/lib/types";
-import { isCalendarDate, RequestSequence, responseActorName } from "@/lib/workflow";
+import { doseDelayLabel, isCalendarDate, RequestSequence, responseActorName } from "@/lib/workflow";
 import { useAuth } from "@/components/auth-provider";
 import Link from "next/link";
 
@@ -83,6 +83,8 @@ function DoseCard({ dose, now, onUpdated, onCannot, highlighted }: { dose: DoseO
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState("");
   const scheduledFor = new Date(dose.scheduled_for).getTime();
+  const administeredAt = dose.status === "ADMINISTERED" ? dose.response?.administered_at : null;
+  const delayLabel = doseDelayLabel(dose.scheduled_for, administeredAt);
   const actionable = dose.can_respond && (
     dose.status === "DUE"
     || dose.status === "UNCONFIRMED"
@@ -118,7 +120,10 @@ function DoseCard({ dose, now, onUpdated, onCannot, highlighted }: { dose: DoseO
         <span>
           <strong>{statusLabels[dose.status]}</strong>
           {dose.response ? <small style={{ overflowWrap: "anywhere" }}>Xác nhận bởi {responseActorName(dose.response, user)}</small> : null}
-          {dose.response?.responded_at ? <small>Lúc {timeOf(dose.response.responded_at)}</small> : dose.status === "UNCONFIRMED" ? <small>Cần liên hệ để kiểm tra</small> : null}
+          {administeredAt ? <small>Cho uống lúc {timeOf(administeredAt)}</small>
+            : dose.response?.responded_at ? <small>Lúc {timeOf(dose.response.responded_at)}</small>
+            : dose.status === "UNCONFIRMED" ? <small>Cần liên hệ để kiểm tra</small> : null}
+          {delayLabel && <small className="dose-card__delay">{delayLabel}</small>}
           {dose.response?.reason ? <small>Lý do: {reasonLabel(dose.response.reason)}</small> : null}
           {dose.response?.notes ? <small>Ghi chú: {dose.response.notes}</small> : null}
         </span>
@@ -134,7 +139,23 @@ function DoseCard({ dose, now, onUpdated, onCannot, highlighted }: { dose: DoseO
   );
 }
 
-export function TodayPage({ highlightedId = "", initialDate }: { highlightedId?: string; initialDate?: string }) {
+type ScheduleViewProps = { highlightedId?: string; initialDate?: string };
+
+export function TodayPage({ requestedGroupId, ...scheduleView }: ScheduleViewProps & { requestedGroupId?: string }) {
+  const { user, selectGroup } = useAuth();
+  const available = user?.groups.some((group) => group.care_group_id === requestedGroupId);
+  const currentGroupId = user?.current_group?.care_group_id;
+
+  useEffect(() => {
+    if (requestedGroupId && available) selectGroup(requestedGroupId);
+  }, [available, requestedGroupId, selectGroup]);
+
+  if (requestedGroupId && !available) return <ErrorNotice message="Bạn không có quyền mở nhóm trong liên kết này." />;
+  if (requestedGroupId && requestedGroupId !== currentGroupId) return <SkeletonList />;
+  return <ScheduleView {...scheduleView} />;
+}
+
+function ScheduleView({ highlightedId = "", initialDate }: ScheduleViewProps) {
   const { user } = useAuth();
   const [date, setDate] = useState(() => initialDate && isCalendarDate(initialDate) ? initialDate : localDate());
   const [doses, setDoses] = useState<DoseOccurrence[]>([]);

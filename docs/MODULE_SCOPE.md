@@ -32,7 +32,7 @@ Giao diện tối thiểu vẫn cần các trang vận hành: đăng ký/đăng 
 - Module nhắc thuốc sở hữu `caregiver_assignments`, `invitations`, `medication_schedules`, `dose_occurrences`, `dose_responses`, `notification_attempts` và `audit_logs`.
 - Các module được nhóm ghép thêm sau này có thể tham chiếu `elder_profiles.id`; không sao chép hồ sơ và phải giữ nguyên phân quyền chăm sóc.
 - `OWNER` và `CAREGIVER` là vai trò của ứng dụng trong `care_group_members`, không phải PostgreSQL role.
-- Trong phạm vi hiện tại, mỗi tài khoản chỉ thuộc một nhóm chăm sóc. Tài khoản tự tạo nhóm trở thành `OWNER`; tài khoản nhận lời mời trở thành `CAREGIVER`. Mọi truy vấn vẫn phải kiểm tra `care_group_id` và membership hiện tại.
+- Mỗi tài khoản có thể làm `OWNER` của một nhóm gia đình và tham gia các nhóm khác với vai trò `CAREGIVER`. Mọi truy vấn dữ liệu chăm sóc kiểm tra nhóm đang mở và quyền thành viên của tài khoản trong nhóm đó.
 
 ## 3. Hợp đồng API giữa FE và BE
 
@@ -78,7 +78,9 @@ Payload tối thiểu khi đăng ký tài khoản:
 
 | Method | Endpoint | Quyền | Mục đích |
 |---|---|---|---|
-| `POST` | `/care-groups` | Logged in, chưa thuộc nhóm | Tạo nhóm và gán tài khoản hiện tại làm `OWNER` |
+| `POST` | `/care-groups` | Đã đăng nhập, chưa làm chủ nhóm nào | Tạo nhóm và gán tài khoản hiện tại làm `OWNER` |
+| `POST` | `/care-groups/join` | Đã đăng nhập, có mã phòng hợp lệ | Tham gia nhóm bằng mã phòng với vai trò `CAREGIVER` |
+| `DELETE` | `/care-groups/{group_id}/membership` | CAREGIVER của nhóm đó | Tự rời nhóm và gỡ phân công hiện tại |
 | `GET` | `/care-groups/current/members` | OWNER | Danh sách thành viên của nhóm hiện tại |
 | `POST` | `/care-groups/current/invitations` | OWNER | Tạo lời mời có hạn dùng và gắn đúng email |
 | `GET` | `/invitations/{token}` | Public | Kiểm tra lời mời để hiện trang đăng ký |

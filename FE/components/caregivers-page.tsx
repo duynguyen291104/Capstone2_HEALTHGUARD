@@ -314,7 +314,7 @@ export function CaregiversPage() {
         </div>
       )}
       {inviteOpen ? (
-        <Modal dismissible={!inviteBusy} title={invitation ? "Chia sẻ liên kết mời" : "Mời người chăm sóc"} description={invitation ? "Sao chép và tự gửi liên kết. HealthGuard chưa gửi email tự động." : "Nhập email của một tài khoản HealthGuard đã đăng ký và chưa thuộc nhóm nào."} onClose={closeInvite}>
+        <Modal dismissible={!inviteBusy} title={invitation ? "Chia sẻ liên kết mời" : "Mời người chăm sóc"} description={invitation ? "Sao chép và tự gửi liên kết. HealthGuard chưa gửi email tự động." : "Nhập email tài khoản HealthGuard của người bạn muốn mời."} onClose={closeInvite}>
           {invitation ? <InviteResult invitation={invitation} onClose={closeInvite} /> : <InviteForm onCreated={invitationCreated} onBusyChange={setInviteBusy} onClose={closeInvite} />}
         </Modal>
       ) : null}

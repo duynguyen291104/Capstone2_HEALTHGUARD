@@ -30,8 +30,9 @@ Frontend gửi cookie phiên với `credentials: "include"` và tự gắn `X-Ca
 - `/`: trang giới thiệu.
 - `/dang-ky`: đăng ký tài khoản; chưa yêu cầu nhập tên nhóm.
 - `/dang-nhap`: đăng nhập.
-- `/tao-nhom`: tài khoản chưa thuộc nhóm tạo nhóm chăm sóc và trở thành chủ nhóm.
-- `/tham-gia?token=...`: tạo tài khoản người chăm sóc hoặc đăng nhập tài khoản chưa thuộc nhóm để nhận lời mời.
+- `/tao-nhom`: tạo nhóm gia đình hoặc tham gia bằng mã phòng khi chưa có nhóm.
+- `/nhom-cham-soc`: chuyển nhóm, tạo nhóm gia đình, tham gia bằng mã phòng hoặc rời nhóm mình đang chăm sóc.
+- `/tham-gia?token=...`: dùng tài khoản hiện tại hoặc tạo tài khoản mới để nhận lời mời khớp email.
 - `/hom-nay`: các lần uống thuốc cần xử lý.
 - `/giam-sat`: tổng quan giám sát té ngã FallGuard AI.
 - `/giam-sat/hoi-dap`: hỏi FallGuard về sự kiện.
@@ -48,7 +49,7 @@ request đến `FALLGUARD_INTERNAL_URL` (mặc định `http://127.0.0.1:8002`).
 `NEXT_PUBLIC_FALLGUARD_URL` chỉ còn được dùng cho kết nối WebSocket thời gian thực.
 Hai dịch vụ phải cùng chạy để các trang giám sát có dữ liệu AI.
 
-Deep link từ Telegram dùng `/hom-nay?date=YYYY-MM-DD&occurrence=<uuid>` để mở đúng ngày và tự cuộn đến lần uống tương ứng.
+Deep link từ Telegram dùng `/hom-nay?date=YYYY-MM-DD&occurrence=<uuid>&group=<uuid>` để mở đúng nhóm, đúng ngày và tự cuộn đến lần uống tương ứng.
 
 ## Kiểm tra trước khi ghép nhánh
 

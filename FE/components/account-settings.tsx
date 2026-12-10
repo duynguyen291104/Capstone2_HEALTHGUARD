@@ -22,17 +22,21 @@ export function AccountSettings() {
   const [profileSuccess, setProfileSuccess] = useState("");
   const [passwordError, setPasswordError] = useState("");
   const [passwordSuccess, setPasswordSuccess] = useState("");
-  const dirty = name.trim() !== user?.full_name || phone.trim() !== (user?.phone ?? "");
+  const trimmedPhone = phone.trim();
+  const phoneError = trimmedPhone && !/^0[0-9]{9}$/.test(trimmedPhone)
+    ? "Số điện thoại phải gồm đúng 10 chữ số và bắt đầu bằng 0."
+    : undefined;
+  const dirty = name.trim() !== user?.full_name || trimmedPhone !== (user?.phone ?? "");
 
   async function saveProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving) return;
+    if (saving || phoneError) return;
     setProfileError(""); setProfileSuccess("");
     if (!name.trim()) { setProfileError("Vui lòng nhập họ và tên."); return; }
-    if (name.trim().length > 150 || phone.trim().length > 30) { setProfileError("Họ tên tối đa 150 ký tự; số điện thoại tối đa 30 ký tự."); return; }
+    if (name.trim().length > 150) { setProfileError("Họ tên tối đa 150 ký tự."); return; }
     setSaving(true);
     try {
-      const updated = await authApi.updateProfile({ full_name: name.trim(), phone: phone.trim() || null });
+      const updated = await authApi.updateProfile({ full_name: name.trim(), phone: trimmedPhone || null });
       setUser(updated); setName(updated.full_name); setPhone(updated.phone ?? "");
       setProfileSuccess("Đã lưu thông tin cá nhân.");
     } catch (error) { setProfileError(getErrorMessage(error)); }
@@ -64,9 +68,11 @@ export function AccountSettings() {
             {profileError && <ErrorNotice message={profileError} />}
             {profileSuccess && <SuccessNotice message={profileSuccess} />}
             <Field name="full_name" label="Họ và tên" autoComplete="name" required maxLength={150} value={name} disabled={saving} onChange={e => { setName(e.target.value); setProfileSuccess(""); }} />
-            <Field name="phone" label="Số điện thoại" type="tel" autoComplete="tel" maxLength={30} value={phone} disabled={saving} onChange={e => { setPhone(e.target.value); setProfileSuccess(""); }} hint="Không bắt buộc. Dùng số mà gia đình có thể liên hệ với bạn." />
+            <Field name="phone" label="Số điện thoại" type="tel" inputMode="numeric" autoComplete="tel"
+              value={phone} disabled={saving} onChange={e => { setPhone(e.target.value); setProfileSuccess(""); }}
+              error={phoneError} hint="Có thể để trống. Ví dụ số hợp lệ: 0901234567." />
             <Field name="email" label="Email đăng nhập" type="email" value={user?.email ?? ""} readOnly hint="Email dùng để đăng nhập và nhận lời mời; hiện chưa hỗ trợ thay đổi." />
-            <div className="settings-actions"><Button loading={saving} disabled={!dirty} type="submit"><Save size={17} aria-hidden="true" /> Lưu thay đổi</Button></div>
+            <div className="settings-actions"><Button loading={saving} disabled={!dirty || Boolean(phoneError)} type="submit"><Save size={17} aria-hidden="true" /> Lưu thay đổi</Button></div>
           </form>
         </section>
         <section className="settings-card" aria-labelledby="password-heading">

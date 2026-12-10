@@ -14,7 +14,8 @@ async def register(client, name):
 
 async def test_room_code_admits_caregiver_without_elder_access(client):
     await register(client, "room-owner")
-    await client.post("/api/v1/care-groups", json={"name": "Test household"})
+    home = await client.post("/api/v1/care-groups", json={"name": "Test household"})
+    home_id = home.json()["id"]
     elder = await client.post("/api/v1/elders", json={"date_of_birth": "1960-01-01", "sex": "FEMALE", "height_cm": 160, "weight_kg": 60, "mobility_level": "INDEPENDENT", "sleep_habits": "Sleep 22:00-06:00",
         "full_name": "Test elder", "emergency_contact_name": "Test contact", "emergency_contact_phone": "0900000000",
     })
@@ -31,6 +32,24 @@ async def test_room_code_admits_caregiver_without_elder_access(client):
         assert (await guest.get("/api/v1/elders")).json() == []
         assert (await guest.post("/api/v1/care-groups/current/room-code", json={})).status_code == 403
         assert (await guest.post("/api/v1/care-groups/join", json={"code": code})).status_code == 409
+
+        family = await guest.post("/api/v1/care-groups", json={"name": "Caregiver's own household"})
+        assert family.status_code == 201, family.text
+        family_id = family.json()["id"]
+        guest_groups = (await guest.get("/api/v1/auth/me")).json()["groups"]
+        assert {group["id"]: group["role"] for group in guest_groups} == {home_id: "CAREGIVER", family_id: "OWNER"}
+        family_headers = {"X-Care-Group-ID": family_id}
+        home_headers = {"X-Care-Group-ID": home_id}
+        family_code = await guest.post("/api/v1/care-groups/current/room-code", headers=family_headers, json={})
+        joined_family = await client.post("/api/v1/care-groups/join", json={"code": family_code.json()["code"]})
+        assert joined_family.status_code == 200 and joined_family.json()["role"] == "CAREGIVER"
+        assert (await client.get("/api/v1/care-groups/current/members", headers=family_headers)).status_code == 403
+        assert (await client.get(f"/api/v1/elders/{elder.json()['id']}", headers=family_headers)).status_code == 404
+        assert (await client.get(f"/api/v1/elders/{elder.json()['id']}", headers=home_headers)).status_code == 200
+        assert (await guest.delete(f"/api/v1/care-groups/{family_id}/membership")).status_code == 409
+        assert (await client.delete(f"/api/v1/care-groups/{family_id}/membership", headers=home_headers)).status_code == 204
+        assert (await client.get("/api/v1/elders", headers=family_headers)).status_code == 403
+        assert (await client.get("/api/v1/auth/me")).json()["groups"] == [home.json()]
     replacement = await client.post("/api/v1/care-groups/current/room-code", json={})
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as guest:
         await register(guest, "room-caregiver-two")
