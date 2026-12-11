@@ -38,6 +38,7 @@ class CallRooms:
         self._lock = threading.Lock()
         self._rooms: dict[str, dict[str, Member]] = {}
         self._devices: dict[str, Member] = {}
+        self._device_groups: dict[str, str | None] = {}
 
     # -- call rooms -----------------------------------------------------------------
     def join(self, call_id: str, role: str, member: Member) -> Member | None:
@@ -85,23 +86,30 @@ class CallRooms:
             target.push(message)
 
     # -- home devices ---------------------------------------------------------------
-    def register_device(self, device_id: str, member: Member) -> None:
+    def register_device(self, device_id: str, member: Member, group_id: str | None = None) -> None:
         with self._lock:
             self._devices[device_id] = member
+            self._device_groups[device_id] = group_id
 
     def unregister_device(self, device_id: str, member: Member) -> None:
         with self._lock:
             if self._devices.get(device_id) is member:
                 del self._devices[device_id]
+                self._device_groups.pop(device_id, None)
 
     @property
     def devices_online(self) -> int:
         with self._lock:
             return len(self._devices)
 
-    def push_to_devices(self, message: dict[str, Any]) -> int:
+    def devices_online_for(self, group_id: str | None) -> int:
         with self._lock:
-            targets = list(self._devices.values())
+            return sum(group_id is None or self._device_groups.get(key) == group_id for key in self._devices)
+
+    def push_to_devices(self, message: dict[str, Any], group_id: str | None = None) -> int:
+        with self._lock:
+            targets = [member for key, member in self._devices.items()
+                       if group_id is None or self._device_groups.get(key) == group_id]
         for target in targets:
             target.push(message)
         return len(targets)

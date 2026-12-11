@@ -252,6 +252,10 @@ def test_calls_summary(engine: ChatEngine) -> None:
                        "created_at": at(0.5), "duration_seconds": 40.0})
     reply = engine.answer("any missed video calls this week?")
     assert reply.intent == "calls" and reply.data["by_status"] == {"ENDED": 1, "MISSED": 1}
+    assert reply.data["total"] == 2
+    assert len(reply.events) == 1
+    assert len(reply.links) == 1
+    assert reply.events[0]["event_id"] == "FALL-0000000000001-AAAA0001"
     assert engine.answer("Tóm tắt 24 giờ qua").data["calls"] == {"MISSED": 1, "ENDED": 1}
 
 

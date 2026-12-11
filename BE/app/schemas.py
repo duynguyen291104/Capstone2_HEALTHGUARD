@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import UTC, date, datetime, time
 from decimal import Decimal
@@ -7,6 +8,7 @@ from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import (
+    AfterValidator,
     ValidationInfo,
     BaseModel,
     ConfigDict,
@@ -35,6 +37,15 @@ DoseUnit = Annotated[
 ]
 
 
+def validate_account_phone(value: str) -> str:
+    if value and not re.fullmatch(r"0[0-9]{9}", value):
+        raise ValueError("Số điện thoại phải gồm đúng 10 chữ số và bắt đầu bằng 0")
+    return value
+
+
+AccountPhone = Annotated[str, StringConstraints(strip_whitespace=True), AfterValidator(validate_account_phone)]
+
+
 class ResponseModel(BaseModel):
     @field_validator("*", mode="after")
     @classmethod
@@ -55,21 +66,21 @@ class AccountRegister(BaseModel):
     full_name: Name
     email: EmailStr
     password: Password
-    phone: str | None = Field(default=None, max_length=30)
+    phone: AccountPhone | None = None
 
 
 class CaregiverRegister(BaseModel):
     full_name: Name
     email: EmailStr
     password: Password
-    phone: str | None = Field(default=None, max_length=30)
+    phone: AccountPhone | None = None
     invitation_token: str = Field(min_length=32, max_length=300)
 
 
 class ProfileUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     full_name: Name
-    phone: Annotated[str, StringConstraints(strip_whitespace=True, max_length=30)] | None = None
+    phone: AccountPhone | None = None
 
 
 class PasswordChange(BaseModel):
@@ -136,6 +147,10 @@ class MessageOut(BaseModel):
     message: str
 
 
+class InvitationAccepted(MessageOut):
+    group_id: uuid.UUID
+
+
 class MemberOut(ResponseModel):
     user_id: uuid.UUID
     full_name: str
@@ -191,8 +206,6 @@ class ElderCreate(BaseModel):
     @field_validator("emergency_contact_phone")
     @classmethod
     def validate_contact_phone(cls, value: str) -> str:
-        import re
-
         if not re.fullmatch(r"0[0-9]{9}", value):
             raise ValueError("Số điện thoại khẩn cấp phải gồm đúng 10 chữ số và bắt đầu bằng 0")
         return value

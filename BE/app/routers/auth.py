@@ -11,7 +11,7 @@ from sqlalchemy.orm import selectinload
 from app.routers.admin import ADMIN_EMAIL
 from app.audit import add_audit
 from app.config import get_settings
-from app.dependencies import CurrentUser, DbSession, OwnerCtx
+from app.dependencies import CurrentUser, DbSession, GroupCtx, OwnerCtx
 from app.errors import AppError
 from app.models import (
     AuthSession,
@@ -338,3 +338,9 @@ async def change_password(
     await create_login_session(db, locked_user, response)
     await db.commit()
     return MessageOut(message="Đã đổi mật khẩu và đăng xuất các phiên đăng nhập khác")
+
+
+@router.get("/fallguard-access")
+async def fallguard_access(user: CurrentUser, context: GroupCtx) -> dict[str, str]:
+    """Validate a current session and membership for the FallGuard service."""
+    return {"user_id": str(user.id), "group_id": str(context.group_id), "role": context.role.value}

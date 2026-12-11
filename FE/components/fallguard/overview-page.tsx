@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { Button, ErrorNotice, PageHeader } from "@/components/ui";
 import {
-  FALLGUARD_API,
   type EventList,
   type FallGuardEvent,
   type FallGuardHealth,
@@ -211,7 +210,7 @@ export function FallGuardOverviewPage() {
         <div className="fallguard-live-grid">
           <div>
             <div className="fallguard-video">
-              {running ? <img src={`${FALLGUARD_API}/v1/live/stream.mjpg`} alt="Luồng giám sát trực tiếp" /> : (
+              {running ? <img src={fallguardMedia("/v1/live/stream.mjpg")} alt="Luồng giám sát trực tiếp" /> : (
                 <div><Camera size={34} /><strong>Chưa có phiên giám sát</strong><p>Chọn nguồn rồi nhấn “Bắt đầu”.</p></div>
               )}
             </div>

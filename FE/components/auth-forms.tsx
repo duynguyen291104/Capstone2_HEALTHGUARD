@@ -137,7 +137,7 @@ export function CaregiverRegisterForm({ token }: { token: string }) {
 
 function CaregiverInvitationForm({ token }: { token: string }) {
   const router = useRouter();
-  const { user, loading: authLoading, setUser } = useAuth();
+  const { user, loading: authLoading, setUser, refresh } = useAuth();
   const [serverError, setServerError] = useState("");
   const [invitation, setInvitation] = useState<InvitationInspection | null>(null);
   const [inspectionError, setInspectionError] = useState("");
@@ -192,9 +192,8 @@ function CaregiverInvitationForm({ token }: { token: string }) {
     setAccepting(true);
     setServerError("");
     try {
-      await authApi.acceptInvitation(token);
-      const updatedUser = await authApi.me();
-      setUser(updatedUser);
+      const accepted = await authApi.acceptInvitation(token);
+      await refresh(accepted.group_id);
       router.replace("/hom-nay");
     } catch (error) {
       setServerError(getErrorMessage(error));
@@ -241,8 +240,6 @@ function CaregiverInvitationForm({ token }: { token: string }) {
           </div>
           {user.email.toLowerCase() !== invitation.email.toLowerCase() ? (
             <><ErrorNotice message="Email tài khoản đang đăng nhập không khớp email được mời. Hãy đăng xuất và đăng nhập đúng tài khoản." /><Button type="button" variant="secondary" loading={signingOut} onClick={signOut}>Đăng xuất để dùng đúng tài khoản</Button></>
-          ) : user.current_group ? (
-            <ErrorNotice message="Tài khoản này đã thuộc một nhóm chăm sóc. Mỗi tài khoản hiện chỉ tham gia một nhóm." />
           ) : (
             <Button type="button" loading={accepting} onClick={acceptWithCurrentAccount} className="button--full">
               Tham gia bằng tài khoản hiện tại

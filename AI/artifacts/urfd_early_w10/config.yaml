@@ -1,0 +1,97 @@
+project:
+  name: FallGuard AI 2.0 — Early Detection w=10
+  seed: 42
+  device: auto
+paths:
+  raw_dir: data/raw
+  interim_dir: data/interim
+  processed_dir: data/processed/urfd_w10/urfd_preview
+  manifest_dir: data/manifests
+  artifact_dir: artifacts
+  runtime_dir: runtime
+data:
+  dataset: urfd
+  camera: cam0
+  target_fps: 20
+  window_size: 10
+  stride: 2
+  max_interpolation_gap: 3
+  min_pose_visibility: 0.35
+  pose_model_variant: full
+  min_pose_detection_confidence: 0.35
+  min_pose_presence_confidence: 0.35
+  min_pose_tracking_confidence: 0.35
+  splits:
+    train: 0.7
+    validation: 0.15
+    test: 0.15
+features:
+  include_xyz: true
+  include_visibility: true
+  include_velocity: true
+  include_geometry: true
+  normalize_center: hip
+  normalize_scale: torso
+model:
+  architecture: gru
+  hidden_size: 64
+  num_layers: 2
+  dropout: 0.3
+  posture_classes: 3
+  posture_loss_weight: 0.3
+  num_activity_classes: 6
+  activity_loss_weight: 0.2
+training:
+  batch_size: 32
+  epochs: 30
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  patience: 7
+  num_workers: 0
+  weighted_loss: true
+event_detection:
+  ema_alpha: 0.4
+  possible_fall_probability: 0.7
+  confirm_fall_probability: 0.86
+  possible_fall_min_seconds: 0.05
+  fallen_min_seconds: 0.3
+  inactive_seconds: 0.0
+  recovery_upright_seconds: 0.5
+  cooldown_seconds: 5.0
+  min_frames_for_prediction: 0
+  activity_aware: false
+  activity_min_probability: 0.6
+  activity_confirm_penalty: 0.05
+  activity_extra_lying_seconds: 1.0
+api:
+  host: 127.0.0.1
+  port: 8000
+  max_upload_mb: 250
+  cors_origins: []
+escalation:
+  enabled: false
+  steps:
+  - after_seconds: 60.0
+    target: primary
+  - after_seconds: 180.0
+    target: secondary
+  poll_interval_seconds: 1.0
+  notify_on_recovery: true
+  restore_window_seconds: 900.0
+live:
+  enabled: true
+  allowed_video_dirs:
+  - demo_videos
+  allow_network_sources: false
+  jpeg_quality: 70
+  stream_max_fps: 15.0
+  history_points: 120
+calls:
+  enabled: false
+  ring_timeout_seconds: 45.0
+  max_call_seconds: 1800.0
+  reconnect_grace_seconds: 15.0
+  token_ttl_seconds: 3600.0
+  start_token_ttl_seconds: 1800.0
+  stun_urls: []
+  history_limit: 50

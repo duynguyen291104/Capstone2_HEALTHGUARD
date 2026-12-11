@@ -1,0 +1,54 @@
+{
+  "artifact_schema_version": 1,
+  "created_at": "2026-12-09T03:54:25.963649+00:00",
+  "model_version": "gru-20261209T035425Z",
+  "architecture": "gru",
+  "model_spec": {
+    "architecture": "gru",
+    "input_size": 239,
+    "hidden_size": 96,
+    "num_layers": 2,
+    "dropout": 0.3,
+    "posture_classes": 3,
+    "num_activity_classes": 6
+  },
+  "parameter_count": 153898,
+  "trainable_parameter_count": 153898,
+  "device_used": "cpu",
+  "seed": 42,
+  "deterministic": true,
+  "weighted_loss": true,
+  "posture_class_weights": [
+    0.46043601632118225,
+    1.6449449062347412,
+    0.8946191072463989
+  ],
+  "event_positive_weight": 8.814814567565918,
+  "posture_loss_weight": 0.3,
+  "event_threshold": 0.5,
+  "best_epoch": 15,
+  "best_validation_loss": 0.38985931873321533,
+  "epochs_completed": 22,
+  "early_stopped": true,
+  "training_samples": 795,
+  "validation_samples": 121,
+  "monitor_split": "validation",
+  "window_size": 40,
+  "input_size": 239,
+  "posture_class_counts": {
+    "0": 443,
+    "1": 124,
+    "2": 228
+  },
+  "event_class_counts": {
+    "0": 714,
+    "1": 81
+  },
+  "artifacts": {
+    "best_checkpoint": "best.pt",
+    "last_checkpoint": "last.pt",
+    "config": "config.yaml",
+    "history": "history.csv",
+    "metrics": "metrics.json"
+  }
+}

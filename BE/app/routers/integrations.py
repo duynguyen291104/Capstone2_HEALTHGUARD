@@ -1,6 +1,7 @@
 import secrets
 import re
 from typing import Annotated, Any
+from uuid import UUID
 
 from fastapi import APIRouter, Header
 from sqlalchemy import select
@@ -8,13 +9,28 @@ from sqlalchemy import select
 from app.config import get_settings
 from app.dependencies import DbSession
 from app.errors import AppError
-from app.models import User
+from app.models import User, CareGroupMember, GroupRole
 from app.schemas import MessageOut
 from app.services.telegram_link import LINK_ACTIONS, confirm_link, start_link
 from app.services.telegram import telegram_client
 
 
 router = APIRouter(prefix="/integrations/telegram", tags=["telegram"])
+
+
+@router.get("/group-recipients/{group_id}", include_in_schema=False)
+async def group_recipients(
+    group_id: UUID, db: DbSession,
+    secret_header: Annotated[str | None, Header(alias="X-Telegram-Bot-Api-Secret-Token")] = None,
+):
+    configured = get_settings().telegram_webhook_secret
+    if not configured or not secret_header or not secrets.compare_digest(configured, secret_header):
+        raise AppError(401, "INVALID_TELEGRAM_SECRET", "Yêu cầu không hợp lệ")
+    recipients = await db.scalars(select(User.telegram_chat_id).join(CareGroupMember).where(
+        CareGroupMember.group_id == group_id, CareGroupMember.role == GroupRole.OWNER,
+        User.is_active.is_(True), User.telegram_chat_id.is_not(None),
+    ))
+    return {"chat_ids": list(dict.fromkeys(recipients.all()))}
 
 
 @router.post("/webhook", response_model=MessageOut, include_in_schema=False)

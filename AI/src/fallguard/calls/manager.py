@@ -51,6 +51,7 @@ class Call:
     ended_at: float | None = None
     end_reason: str | None = None
     media_connected: bool = False
+    ring_deadline_at: float | None = None
     orphaned_at: float | None = None  # nobody is connected to the signalling room
 
     @property
@@ -71,6 +72,7 @@ class Call:
             "caller": self.caller,
             "status": self.status,
             "created_at": _iso(self.created_at),
+            "ring_deadline_at": _iso(self.ring_deadline_at),
             "answered_at": _iso(self.answered_at),
             "ended_at": _iso(self.ended_at),
             "duration_seconds": self.duration_seconds,
@@ -145,12 +147,15 @@ class CallManager:
                     if call.event_id == event_id:
                         return call, True
                     raise CallBusy("Another call is already in progress")
-            call = Call(uuid4().hex, event_id, caller, self._clock())
+            now = self._clock()
+            call = Call(uuid4().hex, event_id, caller, now,
+                        ring_deadline_at=now + self.config.ring_timeout_seconds)
             self._calls[call.call_id] = call
         self._emit("created", call)
         return call, False
 
     def accept(self, call_id: str) -> Call:
+        self.expire()  # A late answer must not win between the deadline and the expiry tick.
         with self._lock:
             call = self._require(call_id)
             if call.status != RINGING:
@@ -273,12 +278,16 @@ class CallManager:
         with self._lock:
             return [call for call in self._calls.values() if call.status == RINGING]
 
-    def history(self, limit: int | None = None) -> list[dict[str, Any]]:
+    def history(self, limit: int | None = None, *, group_id: str | None = None) -> list[dict[str, Any]]:
         limit = limit or self.config.history_limit
         if self.store is not None:
+            if group_id is not None:
+                return self.store.list_calls(limit=limit, group_id=group_id)
             return self.store.list_calls(limit=limit)
         with self._lock:
-            calls = sorted(self._calls.values(), key=lambda c: c.created_at, reverse=True)
+            calls = sorted((c for c in self._calls.values()
+                            if group_id is None or (c.caller or "").startswith(group_id + ":")),
+                           key=lambda c: c.created_at, reverse=True)
         return [call.public() for call in calls[:limit]]
 
     # -- internals ------------------------------------------------------------------

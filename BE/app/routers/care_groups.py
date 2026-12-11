@@ -43,14 +43,15 @@ async def create_care_group(
     user: CurrentUser,
     db: DbSession,
 ) -> GroupSummary:
-    # Serialize group creation and invitation acceptance for the same account.
-    # The current scope permits one care group per account.
+    # Serialize group creation so retries cannot create a second owned group.
     await db.scalar(select(User.id).where(User.id == user.id).with_for_update())
     existing_membership = await db.scalar(
-        select(CareGroupMember.id).where(CareGroupMember.user_id == user.id)
+        select(CareGroupMember.id).where(
+            CareGroupMember.user_id == user.id, CareGroupMember.role == GroupRole.OWNER
+        )
     )
     if existing_membership:
-        raise AppError(409, "GROUP_ALREADY_EXISTS", "Tài khoản đã thuộc một nhóm chăm sóc")
+        raise AppError(409, "GROUP_ALREADY_EXISTS", "Tài khoản đã có nhóm gia đình do mình làm chủ")
     group = CareGroup(name=payload.name, created_by_user_id=user.id)
     db.add(group)
     await db.flush()
@@ -131,8 +132,10 @@ async def join_room(payload: RoomJoin, user: CurrentUser, db: DbSession) -> Grou
     if expires <= datetime.now(UTC):
         raise AppError(404, "ROOM_CODE_INVALID", "Mã phòng không hợp lệ hoặc đã hết hạn")
     await db.scalar(select(User.id).where(User.id == user.id).with_for_update())
-    if await db.scalar(select(CareGroupMember.id).where(CareGroupMember.user_id == user.id)):
-        raise AppError(409, "GROUP_ALREADY_EXISTS", "Tài khoản đã thuộc một nhóm chăm sóc")
+    if await db.scalar(select(CareGroupMember.id).where(
+        CareGroupMember.group_id == group.id, CareGroupMember.user_id == user.id
+    )):
+        raise AppError(409, "ALREADY_A_MEMBER", "Bạn đã thuộc nhóm chăm sóc này")
     if group.join_password_hash:
         if not payload.password:
             raise AppError(403, "ROOM_PASSWORD_REQUIRED", "Phòng này cần mật khẩu do chủ nhóm cung cấp")
@@ -167,10 +170,12 @@ async def create_invitation(
     if invited_user is None:
         raise AppError(404, "INVITED_ACCOUNT_NOT_FOUND", "Email này không có tài khoản trong HealthGuard. Hãy yêu cầu người chăm sóc đăng ký trước.")
     existing_member = await db.scalar(
-        select(CareGroupMember.group_id).where(CareGroupMember.user_id == invited_user)
+        select(CareGroupMember.id).where(
+            CareGroupMember.group_id == context.group_id, CareGroupMember.user_id == invited_user
+        )
     )
     if existing_member:
-        raise AppError(409, "ALREADY_A_MEMBER", "Tài khoản này đã thuộc một nhóm chăm sóc")
+        raise AppError(409, "ALREADY_A_MEMBER", "Tài khoản này đã thuộc nhóm chăm sóc này")
 
     now = datetime.now(UTC)
     outstanding = (
@@ -272,9 +277,29 @@ async def remove_member(
     user: CurrentUser,
     db: DbSession,
 ) -> Response:
+    await delete_caregiver_membership(
+        db, context.group_id, member_user_id, user.id, action="MEMBER_REMOVED"
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.delete("/{group_id}/membership", status_code=status.HTTP_204_NO_CONTENT)
+async def leave_group(group_id: uuid.UUID, user: CurrentUser, db: DbSession) -> Response:
+    await delete_caregiver_membership(db, group_id, user.id, user.id, action="MEMBER_LEFT")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+async def delete_caregiver_membership(
+    db: DbSession,
+    group_id: uuid.UUID,
+    member_user_id: uuid.UUID,
+    actor_user_id: uuid.UUID,
+    *,
+    action: str,
+) -> None:
     membership = await db.scalar(
         select(CareGroupMember).where(
-            CareGroupMember.group_id == context.group_id,
+            CareGroupMember.group_id == group_id,
             CareGroupMember.user_id == member_user_id,
         )
         .with_for_update()
@@ -284,7 +309,7 @@ async def remove_member(
     if membership.role == GroupRole.OWNER:
         raise AppError(409, "OWNER_CANNOT_BE_REMOVED", "Không thể thu hồi chủ nhóm")
 
-    elder_ids = select(ElderProfile.id).where(ElderProfile.group_id == context.group_id)
+    elder_ids = select(ElderProfile.id).where(ElderProfile.group_id == group_id)
     medication_ids = select(Medication.id).where(Medication.elder_id.in_(elder_ids))
     await db.execute(
         update(MedicationSchedule)
@@ -303,11 +328,10 @@ async def remove_member(
     await db.delete(membership)
     add_audit(
         db,
-        group_id=context.group_id,
-        actor_user_id=user.id,
-        action="MEMBER_REMOVED",
+        group_id=group_id,
+        actor_user_id=actor_user_id,
+        action=action,
         entity_type="user",
         entity_id=member_user_id,
     )
     await db.commit()
-    return Response(status_code=status.HTTP_204_NO_CONTENT)

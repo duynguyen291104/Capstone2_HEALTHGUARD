@@ -24,7 +24,7 @@ import { ErrorNotice } from "@/components/ui";
 
 const navItems = [
   { href: "/hom-nay", label: "Hôm nay", icon: ClipboardCheck },
-  { href: "/giam-sat", label: "Giám sát té ngã", shortLabel: "Giám sát", icon: Activity },
+  { href: "/giam-sat", label: "Giám sát té ngã", shortLabel: "Giám sát", icon: Activity, ownerOnly: true },
   { href: "/nguoi-duoc-cham-soc", label: "Người được chăm sóc", shortLabel: "Hồ sơ", icon: UsersRound },
   { href: "/nguoi-cham-soc", label: "Người chăm sóc", shortLabel: "Chăm sóc", icon: UserRoundCog, ownerOnly: true },
   { href: "/lich-thuoc", label: "Thuốc & lịch uống", shortLabel: "Lịch thuốc", icon: Pill },
@@ -152,13 +152,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <X size={20} aria-hidden="true" />
           </button>
         </div>
-        <div className="group-pill">
+        <Link href="/nhom-cham-soc" className="group-pill" onClick={() => setMobileOpen(false)}
+          aria-label={`Quản lý nhóm chăm sóc. Đang mở ${currentGroup?.care_group_name ?? ""}`}
+          aria-current={pathname === "/nhom-cham-soc" ? "page" : undefined}>
           <span className="group-pill__icon"><CalendarClock size={18} aria-hidden="true" /></span>
           <span>
             <small>Nhóm chăm sóc</small>
             <strong>{currentGroup?.care_group_name}</strong>
           </span>
-        </div>
+        </Link>
         <nav className="sidebar__nav" aria-label="Điều hướng chính">
           {visibleNav.map((item) => {
             const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
@@ -275,7 +277,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
         <main
-          className={`content ${pathname.startsWith("/giam-sat") ? "content--fall-monitor" : ""}`}
+          className={`content ${isOwner && pathname.startsWith("/giam-sat") ? "content--fall-monitor" : ""}`}
           key={`${user?.id}:${currentGroup?.care_group_id}`}
         >
           {logoutError && <ErrorNotice message={logoutError} />}

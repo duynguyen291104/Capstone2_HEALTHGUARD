@@ -11,11 +11,13 @@ export default async function Page({
   const params = await searchParams;
   const occurrence = Array.isArray(params.occurrence) ? params.occurrence[0] ?? "" : params.occurrence ?? "";
   const requestedDate = Array.isArray(params.date) ? params.date[0] : params.date;
+  const groupId = Array.isArray(params.group) ? params.group[0] : params.group;
   const initialDate = isValidDate(requestedDate) ? requestedDate : undefined;
 
   return (
     <TodayPage
-      key={`${initialDate ?? "today"}-${occurrence}`}
+      key={`${groupId ?? "current"}-${initialDate ?? "today"}-${occurrence}`}
+      requestedGroupId={groupId}
       highlightedId={occurrence}
       initialDate={initialDate}
     />

@@ -12,7 +12,6 @@ from sqlalchemy.orm import selectinload
 from app.dependencies import CurrentUser, DbSession
 from app.errors import forbidden, not_found
 from app.models import AuthSession, CareGroupMember, GroupRole, User
-from app.schemas import ProfileUpdate
 from app.security import hash_password
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -68,13 +67,6 @@ async def managed_account(account_id: uuid.UUID, db: DbSession):
     if user is None:
         raise not_found("Tài khoản")
     return user
-
-
-@router.patch("/accounts/{account_id}", status_code=204)
-async def edit_account(account_id: uuid.UUID, body: ProfileUpdate, admin: Admin, db: DbSession):
-    user = await managed_account(account_id, db)
-    user.full_name, user.phone = body.full_name, body.phone or None
-    await db.commit()
 
 
 @router.put("/accounts/{account_id}/status", status_code=204)

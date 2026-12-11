@@ -8,7 +8,7 @@ from app.audit import add_audit
 from app.dependencies import CurrentUser, DbSession
 from app.errors import AppError
 from app.models import CareGroup, CareGroupMember, Invitation, User
-from app.schemas import InvitationPublic, MessageOut
+from app.schemas import InvitationAccepted, InvitationPublic
 from app.security import hash_invitation_token
 
 
@@ -41,12 +41,12 @@ async def inspect_invitation(token: str, db: DbSession, response: Response) -> I
     )
 
 
-@router.post("/{token}/accept", response_model=MessageOut)
+@router.post("/{token}/accept", response_model=InvitationAccepted)
 async def accept_invitation(
     token: str,
     user: CurrentUser,
     db: DbSession,
-) -> MessageOut:
+) -> InvitationAccepted:
     group_id = await db.scalar(
         select(Invitation.group_id).where(Invitation.token_hash == hash_invitation_token(token))
     )
@@ -72,19 +72,15 @@ async def accept_invitation(
         raise AppError(410, "INVITATION_EXPIRED", "Lời mời đã hết hạn")
     if invitation.email != user.email:
         raise AppError(403, "INVITATION_EMAIL_MISMATCH", "Email không khớp với lời mời")
-    # Competes safely with POST /care-groups for the same account.
+    # Serialize membership creation by room code or invitation for this account.
     await db.scalar(select(User.id).where(User.id == user.id).with_for_update())
     existing = await db.scalar(
-        select(CareGroupMember).where(CareGroupMember.user_id == user.id)
+        select(CareGroupMember.id).where(
+            CareGroupMember.group_id == group_id, CareGroupMember.user_id == user.id
+        )
     )
     if existing:
-        code = "ALREADY_A_MEMBER" if existing.group_id == invitation.group_id else "GROUP_ALREADY_EXISTS"
-        message = (
-            "Bạn đã thuộc nhóm chăm sóc này"
-            if existing.group_id == invitation.group_id
-            else "Tài khoản đã thuộc một nhóm chăm sóc khác"
-        )
-        raise AppError(409, code, message)
+        raise AppError(409, "ALREADY_A_MEMBER", "Bạn đã thuộc nhóm chăm sóc này")
     db.add(
         CareGroupMember(
             group_id=invitation.group_id,
@@ -103,4 +99,4 @@ async def accept_invitation(
         details={"caregiver_user_id": str(user.id)},
     )
     await db.commit()
-    return MessageOut(message="Đã tham gia nhóm chăm sóc")
+    return InvitationAccepted(message="Đã tham gia nhóm chăm sóc", group_id=group_id)

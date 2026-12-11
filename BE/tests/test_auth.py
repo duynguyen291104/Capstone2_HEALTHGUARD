@@ -1,3 +1,4 @@
+import pytest
 from sqlalchemy import select
 
 from app.models import User
@@ -106,9 +107,17 @@ async def test_owner_cannot_access_another_households_elder(client):
     assert forbidden.status_code == 404
 
 
-async def test_existing_account_without_group_can_accept_caregiver_invitation(client):
-    from conftest import register_test_account
-    await register_test_account("existing-helper@example.com")
+@pytest.mark.parametrize("has_own_group", [False, True])
+async def test_existing_account_can_accept_caregiver_invitation(client, has_own_group):
+    registered = await client.post("/api/v1/auth/register", json={
+        "email": "existing-helper@example.com", "full_name": "Lan", "password": "caregiver-password",
+    })
+    assert registered.status_code == 201
+    expected_groups = {}
+    if has_own_group:
+        own_group = await client.post("/api/v1/care-groups", json={"name": "Gia đình Lan"})
+        assert own_group.status_code == 201
+        expected_groups[own_group.json()["id"]] = "OWNER"
     owner = await client.post(
         "/api/v1/auth/register",
         json={
@@ -137,8 +146,10 @@ async def test_existing_account_without_group_can_accept_caregiver_invitation(cl
         },
     )
     assert helper.status_code == 200
-    assert helper.json()["groups"] == []
+    assert {group["id"]: group["role"] for group in helper.json()["groups"]} == expected_groups
     accepted = await client.post(f"/api/v1/invitations/{token}/accept")
     assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["group_id"] == group_id
     me = await client.get("/api/v1/auth/me")
-    assert me.json()["groups"][0]["role"] == "CAREGIVER"
+    expected_groups[group_id] = "CAREGIVER"
+    assert {group["id"]: group["role"] for group in me.json()["groups"]} == expected_groups

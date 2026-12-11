@@ -620,7 +620,10 @@ class ChatEngine:
             counts[call["status"]] = counts.get(call["status"], 0) + 1
         summary = words["calls_join"].join(f"{n} {CALL_VI.get(s, s) if lang == 'vi' else s.lower()}"
                                            for s, n in counts.items())
-        cards = [self._card(e, lang) for e in (self.store.get_event(c["event_id"]) for c in calls[:3]) if e]
+        # Several calls may belong to one fall; event cards are distinct from call counts.
+        event_ids = list(dict.fromkeys(call["event_id"] for call in calls))[:3]
+        cards = [self._card(e, lang) for e in (self.store.get_event(event_id)
+                                             for event_id in event_ids) if e]
         return ChatReply(words["calls"].format(range=label, summary=summary), "calls", lang, events=cards,
                          links=[{"label": words["open"].format(id=c["event_id"]), "url": c["url"]} for c in cards],
                          suggestions=self._suggestions(lang), data={"total": len(calls), "by_status": counts})

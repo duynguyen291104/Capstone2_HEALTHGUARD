@@ -237,6 +237,7 @@ def main(argv: list[str] | None = None) -> int:
     child_env = os.environ.copy()
     child_env.update(env_values)
     child_env["PYTHONIOENCODING"] = "utf-8"
+    child_env["FALLGUARD_HEALTHGUARD_API_URL"] = "http://127.0.0.1:8000"
     if options.local_only:
         child_env.update(LOCAL_ONLY_ENV)
     frontend_env = child_env.copy()
@@ -288,6 +289,8 @@ def main(argv: list[str] | None = None) -> int:
             print("[5/5] Chế độ local: Telegram đã tắt cho lượt chạy này.", flush=True)
         elif not configured:
             print("[5/5] Telegram chưa cấu hình đầy đủ; web/API/worker/AI vẫn chạy.", flush=True)
+        elif child_env.get("FALLGUARD_TELEGRAM_SHARED_RECEIVER") == "ai":
+            print("[5/5] Telegram dùng chung đã bật: AI nhận tin, backend liên kết tài khoản và gửi nhắc thuốc.", flush=True)
         elif polling:
             print("[5/5] Đang kết nối Telegram nhắc thuốc...", flush=True)
             receiver_dir = tempfile.TemporaryDirectory(prefix="healthguard-telegram-")

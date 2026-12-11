@@ -31,29 +31,35 @@ type AuthResponse = {
 export const SESSION_EXPIRED_EVENT = "healthguard:session-expired";
 export const GROUP_ACCESS_CHANGED_EVENT = "healthguard:group-access-changed";
 let authVersion = 0;
+let activeGroupId: string | null | undefined;
 export function markAuthChanged(): void { authVersion += 1; }
 
 export function storedGroupId(): string | null {
-  try { return typeof window === "undefined" ? null : window.localStorage.getItem("healthguard_group_id"); }
+  if (typeof window === "undefined") return null;
+  if (activeGroupId !== undefined) return activeGroupId;
+  try { return window.localStorage.getItem("healthguard_group_id"); }
   catch { return null; }
 }
 
 export function storeGroupId(value: string | null): void {
+  if (typeof window === "undefined") return;
+  // Keep request headers aligned with the group this tab is showing.
+  activeGroupId = value;
   try {
-    if (typeof window === "undefined") return;
     if (value) window.localStorage.setItem("healthguard_group_id", value);
     else window.localStorage.removeItem("healthguard_group_id");
   } catch { /* Cookie authentication still works when browser storage is disabled. */ }
 }
 
-function normalizeAuth(payload: AuthResponse): CurrentUser {
+function normalizeAuth(payload: AuthResponse, preferredGroupId?: string): CurrentUser {
   const groups = payload.groups.map((item) => ({
     care_group_id: item.id,
     care_group_name: item.name,
     role: item.role,
   }));
   const savedGroupId = storedGroupId();
-  const group = groups.find((item) => item.care_group_id === savedGroupId)
+  const group = groups.find((item) => item.care_group_id === preferredGroupId)
+    ?? groups.find((item) => item.care_group_id === savedGroupId)
     ?? groups.find((item) => item.care_group_id === payload.default_group_id)
     ?? groups[0]
     ?? null;
@@ -144,7 +150,7 @@ export const authApi = {
     normalizeAuth(await request<AuthResponse>("/auth/me", { method: "PATCH", body })),
   changePassword: (body: { current_password: string; new_password: string }) =>
     request<{ message: string }>("/auth/change-password", { method: "POST", body }),
-  me: async () => normalizeAuth(await request<AuthResponse>("/auth/me")),
+  me: async (preferredGroupId?: string) => normalizeAuth(await request<AuthResponse>("/auth/me"), preferredGroupId),
   login: async (body: { email: string; password: string }) =>
     normalizeAuth(await request<AuthResponse>("/auth/login", { method: "POST", body })),
   register: (body: {
@@ -161,7 +167,7 @@ export const authApi = {
   inspectInvitation: (token: string) =>
     request<InvitationInspection>(`/invitations/${encodeURIComponent(token)}`),
   acceptInvitation: (token: string) =>
-    request<{ message: string }>(`/invitations/${encodeURIComponent(token)}/accept`, {
+    request<{ message: string; group_id: string }>(`/invitations/${encodeURIComponent(token)}/accept`, {
       method: "POST",
     }),
   createTelegramLink: () =>
@@ -199,6 +205,8 @@ export const careApi = {
     request<void>(`/care-groups/current/invitations/${invitationId}`, { method: "DELETE" }),
   removeMember: (userId: string) =>
     request<void>(`/care-groups/current/members/${userId}`, { method: "DELETE" }),
+  leaveGroup: (groupId: string) =>
+    request<void>(`/care-groups/${groupId}/membership`, { method: "DELETE" }),
   assign: (
     elderId: string,
     userId: string,
@@ -282,8 +290,6 @@ export const adminApi = {
     if (role) params.set("role", role);
     return request<{ total: number; items: ManagedAccount[] }>(`/admin/accounts?${params}`, { signal });
   },
-  edit: (id: string, full_name: string, phone: string) =>
-    request<void>(`/admin/accounts/${id}`, { method: "PATCH", body: { full_name, phone: phone || null } }),
   status: (id: string, is_active: boolean) =>
     request<void>(`/admin/accounts/${id}/status`, { method: "PUT", body: { is_active } }),
 };

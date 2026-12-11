@@ -12,7 +12,7 @@ from typing import Annotated, Any
 from uuid import uuid4
 
 import numpy as np
-from fastapi import BackgroundTasks, FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -30,6 +30,7 @@ from fallguard.api.schemas import (
     SkeletonPredictRequest,
     SkeletonPredictResponse,
 )
+from fallguard.api.video_playback import prepare_browser_video
 from fallguard.api.webhook import WebhookNotifier
 from fallguard.calls import CallManager, CallRooms, TokenSigner
 from fallguard.config import AppConfig
@@ -53,6 +54,7 @@ from fallguard.notifications import (
     TelegramCallbackPoller,
     TelegramNotifier,
 )
+from fallguard.notifications.telegram_bridge import TelegramLinkForwarder
 
 ALLOWED_VIDEO_SUFFIXES = {".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v"}
 LOGGER = logging.getLogger(__name__)
@@ -125,6 +127,8 @@ def create_app(
     )
 
     call_env = os.environ if environ is None else environ
+    access_url = call_env.get("FALLGUARD_HEALTHGUARD_API_URL", "").strip()
+    group_apps = None
     call_security = CallSecurity.from_env(call_env)
     call_manager = CallManager(
         settings.calls,
@@ -182,7 +186,9 @@ def create_app(
             closed = call_manager.recover_stale()
             if closed:
                 LOGGER.warning("Closed %d call(s) left open by a previous server run", closed)
-        restored = alerts.restore()
+        if group_apps is not None:
+            await group_apps.restore()
+        restored = alerts.restore() if group_apps is None else 0
         if restored:
             LOGGER.info("Resumed escalation tracking for %d unacknowledged alert(s)", restored)
         runners: list[PeriodicRunner] = []
@@ -196,9 +202,16 @@ def create_app(
                     escalation_tick,
                 )
             )
-            if selected_telegram.enabled and _environment_flag("FALLGUARD_TELEGRAM_POLLING"):
-                poller = TelegramCallbackPoller(alerts, selected_telegram)
-                runners.append(PeriodicRunner("fg-telegram-poll", 2.0, poller.poll_once))
+        link_url = call_env.get("FALLGUARD_TELEGRAM_LINK_WEBHOOK_URL")
+        link_secret = call_env.get("FALLGUARD_TELEGRAM_LINK_WEBHOOK_SECRET")
+        forwarder = TelegramLinkForwarder(link_url, link_secret) if link_url and link_secret else None
+        if (settings.escalation.enabled or forwarder is not None) and selected_telegram.enabled \
+                and call_env.get("FALLGUARD_TELEGRAM_POLLING", "").lower() in {"1", "true", "yes", "on"}:
+            poller = TelegramCallbackPoller(
+                alerts, selected_telegram, forward_update=forwarder,
+                handle_update=group_apps.handle_telegram_update if group_apps is not None else None,
+            )
+            runners.append(PeriodicRunner("fg-telegram-poll", 2.0, poller.poll_once))
         for runner in runners:
             runner.start()
         try:
@@ -207,6 +220,8 @@ def create_app(
             for runner in runners:
                 runner.stop()
             monitor.stop()
+            if group_apps is not None:
+                await group_apps.close()
 
     application = FastAPI(
         title=settings.project.name,
@@ -227,6 +242,32 @@ def create_app(
     application.state.event_hub = hub
     application.state.call_manager = call_manager
     application.state.call_rooms = call_rooms
+    if access_url:
+        from fallguard.api.access import HealthGuardAccess
+        from fallguard.api.group_apps import GroupApplications
+        from fallguard.notifications.group_telegram import GroupTelegramNotifier
+
+        def create_group_app(group_id, directory, group_store):
+            group_env = dict(call_env)
+            group_env.update({"FALLGUARD_HEALTHGUARD_API_URL": "",
+                              "FALLGUARD_TELEGRAM_POLLING": "false",
+                              "FALLGUARD_TELEGRAM_LINK_WEBHOOK_URL": "",
+                              "FALLGUARD_TELEGRAM_LINK_WEBHOOK_SECRET": ""})
+            group_telegram = GroupTelegramNotifier(
+                group_id, access_url, call_env, enabled=selected_telegram.enabled
+            )
+            return create_app(
+                settings, classifier=selected_classifier, pose_estimator=pose_estimator,
+                store=group_store, telegram=group_telegram, runtime_dir=directory,
+                video_processor=video_processor, webhook=WebhookNotifier(None),
+                live_pose_factory=live_pose_factory if pose_estimator is not None else None,
+                live_source_opener=live_source_opener, base_dir=base_dir, environ=group_env,
+            )
+
+        group_apps = GroupApplications(runtime, selected_store, create_group_app)
+        application.state.group_apps = group_apps
+        application.add_middleware(HealthGuardAccess, backend_url=access_url, manager=call_manager,
+                                   groups=group_apps)
 
     if settings.api.cors_origins:
         application.add_middleware(
@@ -522,6 +563,9 @@ def create_app(
                 )
 
         _store_video_telemetry(selected_store, result_data, stored_events)
+        result_data["browser_playback_supported"] = await run_in_threadpool(
+            prepare_browser_video, output_path
+        )
         result_data["events"] = stored_events
         result_data["camera_id"] = camera_id
         result_data["person_id"] = person_id

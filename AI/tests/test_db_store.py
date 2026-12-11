@@ -462,3 +462,34 @@ def test_cli_status_init_and_schema_commands(tmp_path: Path) -> None:
     )
     assert unreachable.exit_code != 0 and "Cannot reach" in unreachable.output
     assert time.perf_counter() - started < 20  # a dead database fails fast
+
+
+def test_false_alarm_acknowledgement_updates_verdict_once(store: SqlStore) -> None:
+    store.upsert_event(make_event("REVIEW-FALSE"))
+    first = store.acknowledge("REVIEW-FALSE", status="false_alarm", by="Owner")
+    assert first["feedback"]["label"] == "false_alarm"
+    assert first["feedback"]["reviewer"] == "Owner"
+    again = store.acknowledge("REVIEW-FALSE", status="acknowledged", by="Other")
+    assert again["acknowledgement"]["status"] == "false_alarm"
+    assert store.summary()["false_alarms"] == 1
+    with store.engine.connect() as connection:
+        count = connection.execute(
+            sa.text("SELECT count(*) FROM event_feedback WHERE event_id = :id"),
+            {"id": "REVIEW-FALSE"},
+        ).scalar_one()
+    assert count == 1
+
+
+def test_checked_alert_is_not_a_true_fall_verdict(store: SqlStore) -> None:
+    store.upsert_event(make_event("REVIEW-CHECKED"))
+    store.acknowledge("REVIEW-CHECKED", status="acknowledged", by="Owner")
+    again = store.acknowledge("REVIEW-CHECKED", status="false_alarm", by="Other")
+    assert again["feedback"] is None
+    assert store.summary()["false_alarms"] == 0
+
+
+def test_false_alarm_acknowledgement_preserves_existing_feedback(store: SqlStore) -> None:
+    store.upsert_event(make_event("REVIEW-EXISTING"))
+    store.add_feedback("REVIEW-EXISTING", label="false_alarm", reviewer="Reviewer")
+    stored = store.acknowledge("REVIEW-EXISTING", status="false_alarm", by="Owner")
+    assert stored["feedback"]["reviewer"] == "Reviewer"

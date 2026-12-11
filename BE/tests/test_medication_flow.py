@@ -274,14 +274,17 @@ async def test_invitation_assignment_schedule_and_idempotent_response(client, db
     assert "ĐÃ CHO UỐNG" in delivered[0]["text"]
     assert "Co Lan" in delivered[0]["text"]
     assert "Thuoc A" in delivered[0]["text"]
+    assert f"group={headers['X-Care-Group-ID']}" in delivered[0]["action_url"]
 
-    # Removing access must not erase who performed a historical confirmation.
+    # Leaving a group clears current access without erasing confirmations.
+    left = await client.delete(f"/api/v1/care-groups/{headers['X-Care-Group-ID']}/membership")
+    assert left.status_code == 204, left.text
+    assert (await client.get("/api/v1/elders", headers=headers)).status_code == 403
+    async with db_factory() as db:
+        remaining = await db.get(MedicationSchedule, uuid.UUID(schedule_id))
+        assert remaining.assigned_caregiver_user_id is None
     await client.post("/api/v1/auth/logout")
     await login(client, "owner@care.example.com", owner_password)
-    removed = await client.delete(
-        f"/api/v1/care-groups/current/members/{caregiver_id}", headers=headers
-    )
-    assert removed.status_code == 204, removed.text
     history = await client.get("/api/v1/dose-occurrences?date=2026-09-20", headers=headers)
     assert history.status_code == 200, history.text
     historic_dose = next(item for item in history.json() if item["id"] == dose["id"])

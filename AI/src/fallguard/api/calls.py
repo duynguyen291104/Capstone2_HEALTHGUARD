@@ -28,6 +28,7 @@ from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocket
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
+from fallguard.api.healthguard_ui import healthguard_ui
 from fallguard.calls import (
     ACTIVE,
     CallBusy,
@@ -38,7 +39,6 @@ from fallguard.calls import (
     TokenError,
     UnknownCall,
 )
-from fallguard.api.healthguard_ui import healthguard_ui
 from fallguard.calls.rooms import MAX_SIGNAL_BYTES, RELAYED
 from fallguard.config import AppConfig
 from fallguard.live import EventHub
@@ -99,7 +99,15 @@ def register_call_routes(
     def client_is_loopback(host: str | None) -> bool:
         return (host or "") in LOOPBACK
 
+    def context(connection: Request | WebSocket) -> dict[str, str]:
+        return connection.scope.get("state", {}).get("healthguard", {})
+
+    def call_group(caller: str | None) -> str | None:
+        return caller.split(":", 1)[0] if caller and ":" in caller else None
+
     def operator_allowed(request: Request) -> bool:
+        if context(request):
+            return context(request).get("role") == "OWNER"
         if security.api_key:
             return hmac.compare_digest(request.headers.get("x-api-key", ""), security.api_key)
         return client_is_loopback(request.client.host if request.client else None)
@@ -143,11 +151,13 @@ def register_call_routes(
         hub.publish({"type": "call", "call": call})
         if kind == "created":
             rooms.push_to_devices(
-                {"type": "incoming", "call": call, "join_token": home_token(call_id)}
+                {"type": "incoming", "call": call, "join_token": home_token(call_id)},
+                group_id=call_group(call.get("caller")),
             )
         elif call["status"] != "RINGING":
             rooms.push_to_devices(
-                {"type": "call_closed", "call_id": call_id, "status": call["status"]}
+                {"type": "call_closed", "call_id": call_id, "status": call["status"], "call": call},
+                group_id=call_group(call.get("caller")),
             )
         if call["status"] in {"MISSED", "DECLINED"}:
             # Telegram can take seconds; keep it off the request (and the expiry) thread.
@@ -173,17 +183,23 @@ def register_call_routes(
     def calls_status(request: Request) -> dict[str, Any]:
         require_operator(request)
         open_call = manager.open_call()
+        group_id = context(request).get("group_id")
+        if open_call and group_id and call_group(open_call.caller) != group_id:
+            open_call = None
         return {
             "enabled": True,
-            "devices_online": rooms.devices_online,
+            "devices_online": rooms.devices_online_for(group_id),
             "open_call": open_call.public() if open_call else None,
             "public_url_configured": bool(security.public_url),
         }
 
     @application.get("/v1/calls/history", tags=["calls"])
     def calls_history(request: Request, limit: int = Query(default=20, ge=1, le=500)) -> dict[str, Any]:
-        require_operator(request)
-        return {"items": manager.history(limit)}
+        require_enabled()
+        if context(request).get("role") != "CAREGIVER":
+            require_operator(request)
+        group_id = context(request).get("group_id")
+        return {"items": manager.history(limit, group_id=group_id)}
 
     @application.post("/v1/calls", tags=["calls"])
     def create_call(request: Request, body: CallCreateRequest) -> dict[str, Any]:
@@ -200,14 +216,18 @@ def register_call_routes(
         if store.get_event(body.event_id) is None:
             raise HTTPException(status_code=404, detail="Event not found")
         try:
-            call, reused = manager.create(body.event_id)
+            group_id = context(request).get("group_id")
+            caller = f"{group_id}:owner" if group_id else "caregiver"
+            call, reused = manager.create(body.event_id, caller=caller)
+            if group_id and call_group(call.caller) != group_id:
+                raise HTTPException(status_code=403, detail="Call belongs to another care group")
         except CallBusy as error:
             raise HTTPException(status_code=409, detail=str(error)) from error
         token = manager.join_token(call.call_id, "caregiver")
         return {
             "call": call.public(),
             "reused": reused,
-            "device_online": rooms.devices_online > 0,
+            "device_online": rooms.devices_online_for(context(request).get("group_id")) > 0,
             "join_token": token,
             "caregiver_url": f"/call/{call.call_id}#t={token}",
         }
@@ -333,7 +353,9 @@ def register_call_routes(
     @application.websocket("/v1/calls/device/ws")
     async def device_socket(websocket: WebSocket, token: str = "") -> None:
         await websocket.accept()
-        if security.device_token:
+        if context(websocket):
+            allowed = context(websocket).get("role") == "CAREGIVER"
+        elif security.device_token:
             allowed = hmac.compare_digest(token, security.device_token)
         else:
             allowed = client_is_loopback(websocket.client.host if websocket.client else None)
@@ -342,15 +364,20 @@ def register_call_routes(
             return
         member = Member(asyncio.get_running_loop())
         device_id = uuid4().hex
-        rooms.register_device(device_id, member)
+        group_id = context(websocket).get("group_id")
+        rooms.register_device(device_id, member, group_id=group_id)
         hub.publish({"type": "devices", "online": rooms.devices_online})
         try:
             await websocket.send_json(
                 {
                     "type": "hello",
+                    "missed": [c for c in manager.history(100, group_id=group_id)
+                               if c["status"] == "MISSED"
+                               and (not group_id or call_group(c.get("caller")) == group_id)],
                     "ringing": [
                         {"call": c.public(), "join_token": home_token(c.call_id)}
                         for c in manager.ringing()
+                        if not group_id or call_group(c.caller) == group_id
                     ],
                 }
             )

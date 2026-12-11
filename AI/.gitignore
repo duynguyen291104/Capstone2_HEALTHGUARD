@@ -55,3 +55,16 @@ artifacts/urfd_preview_gru/*
 .env
 .env.*
 !.env.example
+
+# Trained checkpoints used by the supported inference configurations
+!artifacts/urfd_activity_v1/
+artifacts/urfd_activity_v1/*
+!artifacts/urfd_activity_v1/best.pt
+!artifacts/urfd_activity_v1/calibration.json
+!artifacts/urfd_activity_v1/config.yaml
+!artifacts/urfd_activity_v1/metadata.json
+!artifacts/urfd_early_w10/
+artifacts/urfd_early_w10/*
+!artifacts/urfd_early_w10/best.pt
+!artifacts/urfd_early_w10/config.yaml
+!artifacts/urfd_early_w10/metadata.json

@@ -533,11 +533,22 @@ class SqlStore:
             ).first()
             if exists is None:
                 return None
-            connection.execute(
+            inserted = connection.execute(
                 self._insert(t.event_acknowledgements)
                 .values(event_id=event_id, status=status, acknowledged_by=by)
                 .on_conflict_do_nothing(index_elements=[t.event_acknowledgements.c.event_id])
-            )
+                .returning(t.event_acknowledgements.c.event_id)
+            ).first()
+            if inserted is not None and status == "false_alarm":
+                feedback = connection.execute(
+                    select(t.event_feedback.c.id).where(t.event_feedback.c.event_id == event_id)
+                ).first()
+                if feedback is None:
+                    connection.execute(
+                        t.event_feedback.insert().values(
+                            event_id=event_id, label="false_alarm", reviewer=by
+                        )
+                    )
         return self.get_event(event_id)
 
     def set_escalation_level(self, event_id: str, level: int, target: str | None = None) -> None:
@@ -722,9 +733,12 @@ class SqlStore:
         *,
         limit: int = 50,
         event_id: str | None = None,
+        group_id: str | None = None,
         since: datetime | None = None,
     ) -> list[dict[str, Any]]:
         statement = select(t.calls).order_by(t.calls.c.created_at.desc()).limit(int(limit))
+        if group_id is not None:
+            statement = statement.where(t.calls.c.caller.startswith(group_id + ":", autoescape=True))
         if event_id:
             statement = statement.where(t.calls.c.event_id == event_id)
         if since is not None:

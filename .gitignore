@@ -36,3 +36,6 @@ uploads/
 /AI/.tools/
 /AI/runtime/
 
+
+# Generated local database and monitoring state
+/runtime/

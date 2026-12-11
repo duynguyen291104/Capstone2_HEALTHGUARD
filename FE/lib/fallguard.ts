@@ -1,3 +1,5 @@
+import { storedGroupId } from "@/lib/api";
+
 export const FALLGUARD_API = "/api/fallguard";
 
 export type FallGuardHealth = {
@@ -104,6 +106,8 @@ export class FallGuardError extends Error {
 
 export async function fallguardRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers);
+  const groupId = storedGroupId();
+  if (groupId) headers.set("X-Care-Group-ID", groupId);
   if (options.body && !(options.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
@@ -121,14 +125,22 @@ export async function fallguardRequest<T>(path: string, options: RequestInit = {
 
 export function fallguardMedia(path: string) {
   if (!path) return "";
-  if (path.startsWith("/api/fallguard/")) return path;
-  return `${FALLGUARD_API}${path.startsWith("/") ? path : `/${path}`}`;
+  const target = path.startsWith("/api/fallguard/") ? path : `${FALLGUARD_API}${path.startsWith("/") ? path : `/${path}`}`;
+  const groupId = storedGroupId();
+  return groupId ? `${target}${target.includes("?") ? "&" : "?"}group_id=${encodeURIComponent(groupId)}` : target;
 }
 
 export function fallguardWebSocket(path: string) {
   const configured = process.env.NEXT_PUBLIC_FALLGUARD_URL ?? "http://127.0.0.1:8002";
   const base = configured.replace(/^http/, "ws").replace(/\/$/, "");
-  return `${base}${path}`;
+  const url = new URL(`${base}${path}`);
+  if (typeof window !== "undefined") {
+    // Keep the session cookie on the same hostname, even across local ports.
+    if (["localhost", "127.0.0.1", "::1"].includes(url.hostname)) url.hostname = window.location.hostname;
+  }
+  const groupId = storedGroupId();
+  if (groupId) url.searchParams.set("group_id", groupId);
+  return url.toString();
 }
 
 export function formatDuration(seconds: number | null | undefined) {

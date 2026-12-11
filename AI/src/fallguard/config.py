@@ -159,7 +159,7 @@ class CallsConfig(BaseModel):
     """One-tap video call between a caregiver and a device in the monitored room."""
 
     enabled: bool = False
-    ring_timeout_seconds: float = Field(45.0, gt=0.0)
+    ring_timeout_seconds: float = Field(60.0, gt=0.0)
     max_call_seconds: float = Field(1800.0, gt=0.0)
     # Media travels peer-to-peer, so losing the signalling sockets does not end a call by itself:
     # an active call with nobody connected fails only after this long without anyone rejoining.

@@ -591,7 +591,7 @@ def test_grace_applies_only_to_active_calls() -> None:
 def test_device_receives_incoming_calls_with_its_own_token(env: Any) -> None:
     e = env()
     with e.client.websocket_connect("/v1/calls/device/ws") as device:
-        assert device.receive_json() == {"type": "hello", "ringing": []}
+        assert device.receive_json() == {"type": "hello", "ringing": [], "missed": []}
         assert e.client.get("/v1/calls/status").json()["devices_online"] == 1
 
         started = e.start()
@@ -883,3 +883,23 @@ def test_a_failing_notifier_does_not_break_the_call_state_machine(env: Any) -> N
     assert response.status_code == 200
     assert e.manager.get(call_id).status == DECLINED  # type: ignore[union-attr]
     assert e.start()["call"]["call_id"] != call_id  # and a new call can be placed
+
+
+def test_sixty_second_deadline_rejects_late_answer_and_persists_missed() -> None:
+    clock = Clock()
+    store = SQLiteEventStore(":memory:")
+    manager = CallManager(CallsConfig(enabled=True), TokenSigner("deadline", clock=clock),
+                          store=store, clock=clock)
+    call, _ = manager.create("DEADLINE-TEST")
+    assert manager.config.ring_timeout_seconds == 60
+    assert call.ring_deadline_at == call.created_at + 60
+    assert call.public()["ring_deadline_at"] is not None
+    clock.now += 59.999
+    assert manager.expire() == []
+    clock.now += 0.001
+    with pytest.raises(InvalidTransition):
+        manager.accept(call.call_id)
+    assert manager.get(call.call_id).status == MISSED
+    assert store.get_call(call.call_id)["status"] == MISSED
+    assert manager.expire() == []
+    store.close()

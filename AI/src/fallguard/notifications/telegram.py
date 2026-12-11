@@ -206,14 +206,18 @@ class TelegramNotifier:
         )
         return TelegramNotificationResult(enabled=True, deliveries=deliveries)
 
-    def get_updates(self, offset: int | None = None) -> list[Mapping[str, Any]]:
+    def get_updates(
+        self, offset: int | None = None, *, include_messages: bool = False
+    ) -> list[Mapping[str, Any]]:
         """Fetch pending button presses (short poll); ``offset`` acknowledges older ones."""
 
         if not self._bot_token:
             return []
         params: dict[str, Any] = {
             "timeout": 0,
-            "allowed_updates": json.dumps(["callback_query"]),
+            "allowed_updates": json.dumps(
+                ["message", "callback_query"] if include_messages else ["callback_query"]
+            ),
         }
         if offset is not None:
             params["offset"] = offset

@@ -563,3 +563,60 @@ def test_store_acknowledgement_is_first_wins_and_validated() -> None:
     # Re-upserting an event never clears who handled it.
     store.upsert_event(confirmed_event())
     assert store.get_event("FALL-1")["acknowledgement"]["by"] == "an"  # type: ignore[index]
+
+
+def test_resolution_without_escalation_still_emits_actual_stored_status() -> None:
+    service, telegram, _, store = make_service(FakeClock(), enabled=False)
+    store.upsert_event(confirmed_event())
+    messages: list[dict[str, Any]] = []
+    service.add_listener(messages.append)
+    service.acknowledge("FALL-1", status="acknowledged", by="Owner")
+    service.acknowledge("FALL-1", status="false_alarm", by="Other")
+    assert messages[-1] == {
+        "type": "resolved", "event_id": "FALL-1", "status": "acknowledged", "by": "Owner"
+    }
+    assert telegram.texts == []
+
+
+def test_shared_bot_routes_link_updates_and_fall_buttons_to_their_own_handlers() -> None:
+    service, telegram, _, store = make_service(FakeClock())
+    store.upsert_event(confirmed_event())
+    forwarded: list[dict[str, Any]] = []
+    received_offsets: list[int | None] = []
+    updates = [
+        {"update_id": 1, "message": {"text": "/start account-link-code"}},
+        {"update_id": 2, "callback_query": {"data": "tg-link:example"}},
+        {"update_id": 3, "callback_query": {
+            "id": "fall-callback", "data": "ack:FALL-1",
+            "message": {"chat": {"id": "100"}}, "from": {"username": "owner"},
+        }},
+    ]
+
+    def get_updates(offset: int | None = None, *, include_messages: bool = False):
+        assert include_messages
+        received_offsets.append(offset)
+        return [update for update in updates if offset is None or update["update_id"] >= offset]
+
+    telegram.get_updates = get_updates  # type: ignore[method-assign]
+    poller = TelegramCallbackPoller(service, telegram, forward_update=forwarded.append)
+    assert poller.poll_once() == 3
+    assert len(forwarded) == 2
+    assert store.get_event("FALL-1")["acknowledgement"]["status"] == "acknowledged"
+    assert poller.poll_once() == 0
+    assert received_offsets == [None, 4]
+
+
+def test_shared_bot_keeps_failed_link_updates_pending() -> None:
+    service, telegram, _, _ = make_service(FakeClock())
+
+    def get_updates(offset=None, *, include_messages=False):
+        return [{"update_id": 7, "message": {"text": "/start pending-code"}}]
+
+    def fail(update):
+        raise OSError("Backend temporarily unavailable")
+
+    telegram.get_updates = get_updates  # type: ignore[method-assign]
+    poller = TelegramCallbackPoller(service, telegram, forward_update=fail)
+    with pytest.raises(OSError):
+        poller.poll_once()
+    assert poller._offset is None

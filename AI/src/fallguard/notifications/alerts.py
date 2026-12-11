@@ -164,10 +164,15 @@ class AlertService:
         stored = self.store.acknowledge(event_id, status=status, by=by)
         if stored is None:
             return None
-        ticket = self.manager.acknowledge(event_id, status, by)
+        acknowledgement = stored.get("acknowledgement") or {}
+        actual_status = acknowledgement.get("status", status)
+        actual_by = acknowledgement.get("by", by)
+        ticket = self.manager.acknowledge(event_id, actual_status, actual_by)
         if ticket is not None:
-            self._announce_resolution(ticket.event_id, status, by, ticket.audience)
-            self._emit({"type": "resolved", "event_id": event_id, "status": status, "by": by})
+            self._announce_resolution(ticket.event_id, actual_status, actual_by, ticket.audience)
+        self._emit(
+            {"type": "resolved", "event_id": event_id, "status": actual_status, "by": actual_by}
+        )
         return stored
 
     def notify_recovered(self, event_id: str) -> None:
@@ -300,17 +305,36 @@ class PeriodicRunner:
 class TelegramCallbackPoller:
     """Polls Telegram for button presses and forwards them to :class:`AlertService`."""
 
-    def __init__(self, service: AlertService, telegram: Any) -> None:
+    def __init__(
+        self, service: AlertService, telegram: Any,
+        forward_update: Callable[[Mapping[str, Any]], None] | None = None,
+        handle_update: Callable[[Mapping[str, Any]], bool] | None = None,
+    ) -> None:
         self.service = service
         self.telegram = telegram
+        self.forward_update = forward_update
+        self.handle_update = handle_update or service.handle_telegram_update
         self._offset: int | None = None
 
     def poll_once(self) -> int:
         handled = 0
-        for update in self.telegram.get_updates(self._offset):
+        updates = (
+            self.telegram.get_updates(self._offset, include_messages=True)
+            if self.forward_update is not None else self.telegram.get_updates(self._offset)
+        )
+        for update in updates:
+            callback = update.get("callback_query")
+            fall_action = isinstance(callback, Mapping) and parse_callback_data(
+                str(callback.get("data") or "")
+            ) is not None
+            if fall_action or self.forward_update is None:
+                if self.handle_update(update):
+                    handled += 1
+            else:
+                self.forward_update(update)
+                handled += 1
+            # Acknowledge only after the destination accepted the update, so failures retry.
             update_id = update.get("update_id")
             if isinstance(update_id, int):
                 self._offset = update_id + 1
-            if self.service.handle_telegram_update(update):
-                handled += 1
         return handled
